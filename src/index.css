@@ -176,3 +176,92 @@
 .hq-torch-glow {
   background: radial-gradient(circle, rgba(255,170,60,0.35), rgba(255,140,40,0.12) 45%, transparent 70%);
 }
+
+/* ── Responsive layout: portrait phone, landscape phone, tablet, desktop ── */
+html, body, #root { height: 100%; }
+body { overscroll-behavior: none; }
+button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (pointer: coarse) {
+  button { min-height: 44px; min-width: 44px; }
+}
+
+/* Game shell: board + HUD. Portrait stacks (board up, actions below, thumb
+   reachable); any landscape screen >=640px wide puts the HUD on the side. */
+.hq-game-shell {
+  height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.hq-board-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  justify-content: safe center;
+  align-items: safe flex-start;
+  padding: 0.5rem;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.hq-hud {
+  width: 100%;
+  flex: 0 0 auto;
+  height: min(48dvh, 540px);
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@media (orientation: landscape) and (min-width: 640px) {
+  .hq-game-shell { flex-direction: row; }
+  .hq-board-main { padding: 0.75rem; }
+  .hq-hud {
+    width: clamp(300px, 36vw, 384px);
+    height: auto;
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+}
+/* Short landscape (phone on its side): compact HUD, log list hidden so the
+   action buttons stay reachable without hunting through scroll. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .hq-hud { width: clamp(288px, 40vw, 344px); }
+  .hq-hud-log-list { display: none; }
+  .hq-hud-body { padding: 0.5rem !important; }
+  .hq-hud-top { padding: 0.5rem !important; }
+}
+/* Portrait phone: keep the log header (full log is one tap away) but drop the
+   recent-entries list so actions get the space. */
+@media (orientation: portrait) and (max-width: 767px) {
+  .hq-hud-log-list { display: none; }
+}
+
+/* Every modal: fit small screens, scroll inside, never overflow sideways. */
+div[class~="fixed"][class~="inset-0"] {
+  padding: 0.5rem;
+  overflow-y: auto;
+}
+div[class~="fixed"][class~="inset-0"] > div {
+  max-height: calc(100dvh - 1rem);
+  max-width: min(100%, 64rem);
+  overflow-y: auto;
+  margin: auto;
+}
+@media (min-width: 640px) {
+  div[class~="fixed"][class~="inset-0"] { padding: 1rem; }
+  div[class~="fixed"][class~="inset-0"] > div { max-height: calc(100dvh - 2rem); }
+}
+
+/* Portrait: HUD gets a bit more height so movement/actions are thumb-close;
+   hero card compacts (mind/stats still in Grupo modal). */
+@media (orientation: portrait) {
+  .hq-hud { height: min(54dvh, 560px); }
+}
+@media (orientation: portrait) and (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
+  .hq-hero-title, .hq-hero-mind, .hq-hero-stats { display: none; }
+  .hq-hero-card { padding: 0.5rem 0.75rem !important; }
+}

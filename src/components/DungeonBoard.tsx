@@ -144,14 +144,67 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
 }) => {
   const { mapWidth, mapHeight, rooms, doors, traps, furniture, exitPosition } = quest;
 
-  // Auto-center map on active actor (moving/acting hero or monster)
+  // Responsive tile size: fit the whole board when it stays legible, else a
+  // comfortable tile with pan/scroll (portrait phones) plus manual zoom.
+  const boardRef = React.useRef<HTMLDivElement>(null);
+  const [tileSize, setTileSize] = React.useState(36);
+  const [fitMode, setFitMode] = React.useState(false);
+
+  const computeFitTile = React.useCallback(() => {
+    const scroller = boardRef.current?.parentElement;
+    if (!scroller) return 36;
+    const availW = scroller.clientWidth - 28;
+    const availH = scroller.clientHeight - 118; // board header + legend
+    return Math.max(14, Math.min(44, Math.floor(Math.min(availW / mapWidth, availH / mapHeight))));
+  }, [mapWidth, mapHeight]);
+
   React.useEffect(() => {
-    if (activeActorTile) {
-      const tileElem = document.getElementById(`hq-tile-${activeActorTile.x}-${activeActorTile.y}`);
-      if (tileElem) {
-        tileElem.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-      }
+    const fit = computeFitTile();
+    if (fit >= 28) {
+      setFitMode(true);
+      setTileSize(fit);
+    } else {
+      setFitMode(false);
+      setTileSize(window.innerWidth < 640 ? 30 : 34);
     }
+    // Only on mount / map change: manual zoom must not be overridden.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapWidth, mapHeight]);
+
+  React.useEffect(() => {
+    if (!fitMode) return;
+    const onResize = () => setTileSize(computeFitTile());
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, [fitMode, computeFitTile]);
+
+  const zoomBy = (delta: number) => {
+    setFitMode(false);
+    setTileSize((t) => Math.max(18, Math.min(56, t + delta)));
+  };
+  const zoomFit = () => {
+    setFitMode(true);
+    setTileSize(computeFitTile());
+  };
+
+  // Auto-center map on active actor inside the board scroller only
+  // (scrollIntoView would also drag the page/HUD on mobile).
+  React.useEffect(() => {
+    if (!activeActorTile) return;
+    const tileElem = document.getElementById(`hq-tile-${activeActorTile.x}-${activeActorTile.y}`);
+    const scroller = boardRef.current?.parentElement;
+    if (!tileElem || !scroller) return;
+    const t = tileElem.getBoundingClientRect();
+    const c = scroller.getBoundingClientRect();
+    scroller.scrollTo({
+      left: scroller.scrollLeft + (t.left + t.width / 2) - (c.left + c.width / 2),
+      top: scroller.scrollTop + (t.top + t.height / 2) - (c.top + c.height / 2),
+      behavior: 'smooth',
+    });
   }, [activeActorTile?.x, activeActorTile?.y]);
 
   // Helper to determine which room a coordinate belongs to
@@ -259,7 +312,7 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
               onMonsterClick(monsterAtTile);
             }
           }}
-          className={`relative w-8 h-8 sm:w-11 sm:h-11 md:w-12 md:h-12 transition-all select-none flex items-center justify-center ${
+          className={`relative shrink-0 transition-all select-none flex items-center justify-center ${
             !visible
               ? 'bg-[#060504] cursor-default'
               : room
@@ -281,6 +334,8 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
             isInteractiveFurniture ? 'ring-2 ring-yellow-400 cursor-pointer z-20' : ''
           }`}
           style={{
+            width: tileSize,
+            height: tileSize,
             backgroundColor: visible ? (room ? roomPalette[checker ? 0 : 1] : checker ? '#1a1712' : '#14110d') : undefined,
             backgroundImage: visible
               ? room
@@ -528,12 +583,13 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
               <MonsterTokenView
                 type={monsterAtTile.type}
                 isBoss={Boolean(monsterAtTile.isBoss)}
+                size={Math.max(16, tileSize - 6)}
               />
               {(monsterAtTile.stunnedTurns || 0) > 0 && (
                 <span className="absolute -top-2 -right-2 text-sm z-40" title="Aturdido/dormido: pierde su turno">💤</span>
               )}
               {monsterAtTile.maxBodyPoints > 1 && (
-                <div className="w-8 h-1 bg-black/80 border border-red-950 rounded overflow-hidden -mt-0.5">
+                <div className="h-1 bg-black/80 border border-red-950 rounded overflow-hidden -mt-0.5" style={{ width: Math.max(16, tileSize - 8) }}>
                   <div
                     className="h-full bg-red-500"
                     style={{ width: `${Math.max(0, (monsterAtTile.bodyPoints / monsterAtTile.maxBodyPoints) * 100)}%` }}
@@ -549,7 +605,10 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
               className="relative z-30 flex flex-col items-center justify-center"
               title={`Sir Ragnar (${quest.rescueTarget.bodyPoints}/${quest.rescueTarget.maxBodyPoints} PV)${quest.rescueTarget.freed ? ' — liberado' : ' — encadenado'}`}
             >
-              <div className={`w-7 h-7 sm:w-9 sm:h-9 rounded-full border-2 flex items-center justify-center text-base sm:text-xl shadow-[0_4px_10px_rgba(0,0,0,0.8)] ${quest.rescueTarget.freed ? 'bg-sky-950 border-sky-300 animate-pulse' : 'bg-stone-800 border-stone-500'}`}>
+              <div
+                style={{ width: Math.max(18, tileSize - 6), height: Math.max(18, tileSize - 6) }}
+                className={`rounded-full border-2 flex items-center justify-center text-base shadow-[0_4px_10px_rgba(0,0,0,0.8)] ${quest.rescueTarget.freed ? 'bg-sky-950 border-sky-300 animate-pulse' : 'bg-stone-800 border-stone-500'}`}
+              >
                 🛡️
               </div>
               <span className="text-[8px] font-pixel text-sky-200 bg-black/70 px-1 rounded -mt-1">
@@ -570,6 +629,7 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
               <HeroTokenView
                 heroClass={heroAtTile.heroClass}
                 isActive={heroAtTile.id === activeHero.id}
+                size={Math.max(16, tileSize - 6)}
               />
             </div>
           )}
@@ -586,16 +646,17 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
   }
 
   return (
-    <div className="relative inline-block p-3 sm:p-5 hq-panel rounded-2xl">
+    <div ref={boardRef} className="relative inline-block p-2 sm:p-4 hq-panel rounded-2xl">
       {/* Board Header with Dimensions & Ambiance */}
-      <div className="flex items-center justify-between mb-2 px-1 text-[10px] font-pixel text-stone-500 border-b border-stone-800/80 pb-1.5">
-        <div className="flex items-center gap-2 text-amber-500 font-bold">
-          <span className="font-cinzel text-amber-300 tracking-widest">⚔️ {quest.title.toUpperCase()}</span>
-          <span className="text-stone-600 font-normal">|</span>
-          <span className="text-stone-400 font-normal">{mapWidth}x{mapHeight} Cuadrículas</span>
+      <div className="sticky top-0 left-0 z-40 w-max max-w-[calc(100vw-2rem)] flex flex-wrap items-center gap-x-3 gap-y-1 mb-2 px-2 py-1 text-[10px] font-pixel text-stone-500 border border-stone-800/80 rounded-lg bg-[#211407]/95 backdrop-blur-sm">
+        <div className="flex items-center gap-2 text-amber-500 font-bold min-w-0">
+          <span className="font-cinzel text-amber-300 tracking-widest truncate">⚔️ {quest.title.toUpperCase()}</span>
+          <span className="text-stone-400 font-normal hidden sm:inline">{mapWidth}x{mapHeight}</span>
         </div>
-        <div className="flex items-center gap-3">
-          {objectiveLabel && <span className="text-amber-200/90 font-medieval normal-case text-[11px]">{objectiveLabel}</span>}
+        <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Zoom del tablero">
+          <button onClick={() => zoomBy(-4)} className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 text-amber-300 border border-stone-700 rounded cursor-pointer font-bold" title="Alejar">−</button>
+          <button onClick={zoomFit} className={`px-2.5 py-1 border rounded cursor-pointer font-bold ${fitMode ? 'bg-amber-900 text-amber-200 border-amber-500' : 'bg-stone-900 hover:bg-stone-800 text-stone-300 border-stone-700'}`} title="Ver todo el tablero">AJUSTAR</button>
+          <button onClick={() => zoomBy(4)} className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 text-amber-300 border border-stone-700 rounded cursor-pointer font-bold" title="Acercar">+</button>
         </div>
       </div>
 
@@ -603,7 +664,8 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
       <div
         className="grid gap-[1px] bg-[#0c0a09] p-1.5 rounded-lg border-4 border-[#4a3826] shadow-[inset_0_0_40px_rgba(0,0,0,0.9)] overflow-hidden"
         style={{
-          gridTemplateColumns: `repeat(${mapWidth}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${mapWidth}, ${tileSize}px)`,
+          width: 'max-content',
         }}
       >
         {gridCells}
@@ -626,7 +688,7 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
           </div>
         </div>
 
-        <div className="text-stone-500 font-medieval italic">
+        <div className="text-stone-500 font-medieval italic hidden sm:block">
           Clic en destino, flechas o WASD
         </div>
       </div>

@@ -85,7 +85,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   };
 
   return (
-    <div className="h-screen w-screen hq-stonewall text-stone-100 flex flex-col justify-between p-3 sm:p-5 overflow-y-auto lg:overflow-hidden select-none relative">
+    <div className="h-[100dvh] w-full hq-stonewall text-stone-100 flex flex-col p-3 sm:p-5 overflow-y-auto overflow-x-hidden select-none relative">
       {/* Torch sconces */}
       <div className="pointer-events-none absolute top-16 left-3 hidden md:flex flex-col items-center z-0">
         <div className="hq-torch-glow absolute -inset-10 rounded-full" />
@@ -100,21 +100,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* ══════════════════════════════════════════════════════════════════════════════
           TOP HEADER: BRANDING, TITLE LOGO, QUICK ACTIONS & AUDIO CONTROLS
           ══════════════════════════════════════════════════════════════════════════════ */}
-      <header className="flex items-center justify-between border-b border-amber-900/30 pb-3 gap-4 shrink-0">
+      <header className="flex flex-wrap items-center justify-between border-b border-amber-900/30 pb-3 gap-x-4 gap-y-2 shrink-0 w-full max-w-[1600px] mx-auto">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-full bg-[#2a1a0e] border-2 border-[#d9a441] flex items-center justify-center text-xl shadow-[0_0_18px_rgba(217,164,65,0.45)]">
             ⚔️
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="hq-title text-2xl sm:text-4xl leading-none">
+              <h1 className="hq-title text-xl sm:text-4xl leading-none whitespace-nowrap">
                 MY QUEST
               </h1>
               <span className="text-[9px] font-pixel bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
                 CRÓNICAS DE MORCAR
               </span>
             </div>
-            <p className="text-[11px] font-medieval text-stone-400 tracking-wide">
+            <p className="text-[11px] font-medieval text-stone-400 tracking-wide hidden sm:block">
               Tablero, dados de combate y magia elemental — tributo a HeroQuest
             </p>
           </div>
@@ -182,10 +182,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* ══════════════════════════════════════════════════════════════════════════════
           MAIN CONTENT AREA (2 CONDENSED PANELS FITTING 16:9 VIEWPORT)
           ══════════════════════════════════════════════════════════════════════════════ */}
-      <div className="flex-1 grid grid-cols-12 gap-3 sm:gap-4 my-2.5 min-h-0 overflow-hidden">
+      <div className="grid grid-cols-1 min-[640px]:landscape:grid-cols-12 gap-3 sm:gap-4 my-2.5 landscape:my-auto items-start w-full max-w-[1600px] mx-auto">
         {/* LEFT COLUMN: GAME MODE & QUEST SELECTION (5 Cols) */}
-        <div className="col-span-12 lg:col-span-5 hq-panel rounded-xl p-3 sm:p-4 flex flex-col justify-between min-h-0 overflow-y-auto relative z-10">
-          <div className="space-y-3">
+        <div className="min-[640px]:landscape:col-span-5 hq-panel rounded-xl p-3 sm:p-4 flex flex-col min-h-0 relative z-10">
+          <div className="space-y-3 flex flex-col">
             <div className="flex items-center justify-between border-b border-stone-800 pb-2">
               <span className="font-pixel text-xs text-amber-300 font-bold flex items-center gap-2">
                 <Compass className="w-4 h-4 text-amber-400" /> MODO DE JUEGO & MISIÓN
@@ -219,12 +219,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </button>
 
             {/* OPTION 2: Classic Preset Story Quests */}
-            <div>
+            <div className="flex flex-col">
               <span className="text-[10px] font-pixel text-stone-400 uppercase tracking-wider block mb-1.5">
                 O Selecciona una Misión Clásica:
               </span>
 
-              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+              <div className="space-y-2 flex flex-col">
                 {quests.map((q) => {
                   const isSelected = !isRandomMode && selectedQuest.id === q.id;
                   return (
@@ -235,7 +235,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         setIsRandomMode(false);
                         onSelectQuest(q);
                       }}
-                      className={`w-full p-2 text-left rounded-lg border transition cursor-pointer ${
+                      className={`w-full p-3 text-left rounded-lg border transition cursor-pointer ${
                         isSelected
                           ? 'bg-amber-950/80 border-amber-400 shadow-md ring-1 ring-amber-400/50'
                           : 'bg-stone-950/70 border-stone-800/80 hover:border-stone-700'
@@ -249,7 +249,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           {completedQuests.includes(q.id) ? '✓ COMPLETADA' : `+${q.rewardGold}🪙`}
                         </span>
                       </div>
-                      <p className="text-[11px] text-stone-400 font-medieval italic truncate mt-0.5">
+                      <p className="text-[11px] text-stone-400 font-medieval italic mt-0.5">
                         {q.subtitle}
                       </p>
                     </button>
@@ -292,10 +292,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* RIGHT COLUMN: HERO SQUAD & PLAYER CONFIGURATION (7 Cols) */}
-        <div className="col-span-12 lg:col-span-7 hq-panel rounded-xl p-3 sm:p-4 flex flex-col justify-between min-h-0 overflow-y-auto relative z-10">
-          <div className="space-y-3">
+        <div className="min-[640px]:landscape:col-span-7 hq-panel rounded-xl p-3 sm:p-4 flex flex-col min-h-0 relative z-10">
+          <div className="space-y-3 flex flex-col">
             {/* Player Count Selection Row */}
-            <div className="flex items-center justify-between bg-stone-950/80 p-2.5 rounded-lg border border-stone-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-stone-950/80 p-2.5 rounded-lg border border-stone-800">
               <span className="font-pixel text-xs text-amber-300 font-bold flex items-center gap-1.5">
                 <Users className="w-4 h-4 text-amber-400" /> JUGADORES:
               </span>
@@ -305,7 +305,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <button
                     key={count}
                     onClick={() => handlePlayerCountChange(count)}
-                    className={`px-3 py-1 rounded font-pixel text-xs transition border cursor-pointer ${
+                    className={`px-3 py-2 rounded font-pixel text-xs transition border cursor-pointer ${
                       playerCount === count
                         ? 'bg-amber-600 text-stone-950 border-amber-300 font-bold shadow-md scale-102 ring-1 ring-amber-400'
                         : 'bg-stone-900 text-stone-300 border-stone-800 hover:border-stone-700'
@@ -322,10 +322,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               {heroes.map((hero) => (
                 <div
                   key={hero.id}
-                  className="bg-stone-950/90 p-2.5 rounded-lg border border-stone-800/90 flex flex-col justify-between gap-2 hover:border-amber-700/60 transition"
+                  className="bg-stone-950/90 p-3 rounded-lg border border-stone-800/90 flex flex-col justify-between gap-2 hover:border-amber-700/60 transition min-h-[104px]"
                 >
                   <div className="flex items-center gap-2.5">
-                    <HeroPortrait heroClass={hero.heroClass} size={40} />
+                    <HeroPortrait heroClass={hero.heroClass} size={52} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between">
                         <span className="font-pixel text-xs text-amber-300 font-bold truncate">
@@ -350,7 +350,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   {/* AI vs Player Toggle */}
                   <button
                     onClick={() => handleToggleHeroAI(hero.id)}
-                    className={`w-full py-1 rounded font-pixel text-[11px] flex items-center justify-center gap-1.5 border transition cursor-pointer font-bold ${
+                    className={`w-full py-2 rounded font-pixel text-[11px] flex items-center justify-center gap-1.5 border transition cursor-pointer font-bold ${
                       hero.isAI
                         ? 'bg-purple-950/80 border-purple-600 text-purple-200 hover:bg-purple-900/90'
                         : 'bg-emerald-950/80 border-emerald-600 text-emerald-200 hover:bg-emerald-900/90'
@@ -376,8 +376,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* ══════════════════════════════════════════════════════════════════════════════
           BOTTOM FOOTER BAR: QUOTE & MAIN START GAME ACTION BUTTON
           ══════════════════════════════════════════════════════════════════════════════ */}
-      <footer className="flex flex-col sm:flex-row items-center justify-between border-t border-amber-900/30 pt-2.5 gap-3 shrink-0">
-        <div className="text-xs text-stone-400 font-medieval italic truncate">
+      <footer className="sticky bottom-0 z-20 flex flex-col sm:flex-row items-center justify-between border-t border-amber-900/30 pt-2.5 pb-1 gap-3 shrink-0 w-full max-w-[1600px] mx-auto bg-[#14100c]/90 backdrop-blur-sm">
+        <div className="text-xs text-stone-400 font-medieval italic hidden md:block">
           «El peligro aguarda tras cada puerta de roble, pero la gloria del Imperio es eterna.» — Mentor
         </div>
 

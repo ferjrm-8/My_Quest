@@ -149,9 +149,9 @@ export const HUD: React.FC<HUDProps> = ({
   const recentLogs = logs.slice(-4);
 
   return (
-    <aside className="w-full md:w-84 lg:w-96 hq-panel border-t-2 md:border-t-0 md:border-l-2 flex flex-col justify-between shrink-0 z-20 overflow-y-auto max-h-[45vh] md:max-h-full">
+    <aside className="hq-hud hq-panel border-t-2 landscape:border-t-0 landscape:border-l-2 z-20">
       {/* 1. TOP DOCKED BAR: Navigation, Modals & Quick Menu */}
-      <div className="p-3 bg-stone-950 border-b border-stone-800/80 flex flex-col gap-2 shrink-0">
+      <div className="hq-hud-top p-3 bg-stone-950 border-b border-stone-800/80 flex flex-col gap-2 shrink-0">
         <div className="flex items-center justify-between gap-1">
           <button
             onClick={onReturnToTitle}
@@ -251,7 +251,7 @@ export const HUD: React.FC<HUDProps> = ({
       )}
 
       {/* 2. MAIN ACTIVE CONTROL BODY */}
-      <div className="p-3.5 space-y-3 flex-1 overflow-y-auto">
+      <div className="hq-hud-body p-3.5 space-y-3 flex-1 min-h-0 overflow-y-auto">
         {isMorcarTurn ? (
           /* MORCAR'S TURN BANNER */
           <div className="bg-purple-950/80 border-2 border-purple-600 p-4 rounded-xl shadow-xl flex flex-col items-center justify-center text-center space-y-3 animate-pulse">
@@ -277,7 +277,7 @@ export const HUD: React.FC<HUDProps> = ({
           /* ACTIVE HERO'S TURN CARD & ACTIONS */
           <div className="space-y-3">
             {/* Active Hero Profile Card */}
-            <div className="bg-stone-950 p-3 rounded-xl border-2 border-amber-500/80 shadow-lg relative overflow-hidden">
+            <div className="hq-hero-card bg-stone-950 p-3 rounded-xl border-2 border-amber-500/80 shadow-lg relative overflow-hidden">
               <div className="flex items-center gap-3">
                 <HeroPortrait heroClass={activeHero.heroClass} size={44} />
                 <div className="flex-1 min-w-0">
@@ -299,7 +299,7 @@ export const HUD: React.FC<HUDProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="text-[11px] text-stone-400 font-medieval truncate">{activeHero.title}</div>
+                  <div className="hq-hero-title text-[11px] text-stone-400 font-medieval truncate">{activeHero.title}</div>
                 </div>
               </div>
 
@@ -320,7 +320,7 @@ export const HUD: React.FC<HUDProps> = ({
                   />
                 </div>
 
-                <div className="flex items-center justify-between text-[10px] font-pixel pt-1">
+                <div className="hq-hero-mind flex items-center justify-between text-[10px] font-pixel pt-1">
                   <span className="flex items-center gap-1 text-blue-400">
                     <Brain className="w-3 h-3" /> MENTE:
                   </span>
@@ -341,7 +341,7 @@ export const HUD: React.FC<HUDProps> = ({
               ) : null}
 
               {/* Combat Stats & Gold */}
-              <div className="mt-2 pt-2 border-t border-stone-800 flex items-center justify-between text-[10px] font-pixel text-stone-300">
+              <div className="hq-hero-stats mt-2 pt-2 border-t border-stone-800 flex items-center justify-between text-[10px] font-pixel text-stone-300">
                 <span className="flex items-center gap-1">
                   <Swords className="w-3 h-3 text-red-400" /> {activeHero.attackDice} Ataque
                 </span>
@@ -385,7 +385,7 @@ export const HUD: React.FC<HUDProps> = ({
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => onDirectionalMove('left')}
-                      className="p-1.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
+                      className="p-2.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
                       title="Izquierda (A)"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
@@ -393,14 +393,14 @@ export const HUD: React.FC<HUDProps> = ({
                     <div className="flex flex-col gap-1">
                       <button
                         onClick={() => onDirectionalMove('up')}
-                        className="p-1.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
+                        className="p-2.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
                         title="Arriba (W)"
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => onDirectionalMove('down')}
-                        className="p-1.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
+                        className="p-2.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
                         title="Abajo (S)"
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
@@ -408,7 +408,7 @@ export const HUD: React.FC<HUDProps> = ({
                     </div>
                     <button
                       onClick={() => onDirectionalMove('right')}
-                      className="p-1.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
+                      className="p-2.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
                       title="Derecha (D)"
                     >
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -585,7 +585,7 @@ export const HUD: React.FC<HUDProps> = ({
       </div>
 
       {/* 3. BOTTOM MINI LOG TICKER */}
-      <div className="p-3 bg-stone-950 border-t border-stone-800/80 shrink-0 space-y-1.5">
+      <div className="hq-hud-log p-3 bg-stone-950 border-t border-stone-800/80 shrink-0 space-y-1.5">
         <div className="flex items-center justify-between text-[9px] font-pixel text-stone-500">
           <span className="flex items-center gap-1">
             <ScrollText className="w-3 h-3 text-stone-400" /> REGISTRO RECIENTE:
@@ -598,7 +598,7 @@ export const HUD: React.FC<HUDProps> = ({
           </button>
         </div>
 
-        <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
+        <div className="hq-hud-log-list space-y-1 max-h-32 overflow-y-auto pr-0.5">
           {recentLogs.map((log) => (
             <div
               key={log.id}

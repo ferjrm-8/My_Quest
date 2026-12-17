@@ -2163,7 +2163,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col font-sans select-none overflow-x-hidden">
+    <div className="min-h-[100dvh] bg-stone-950 text-stone-100 flex flex-col font-sans select-none overflow-x-hidden">
       {gamePhase === 'title' ? (
         <TitleScreen
           heroes={heroes}
@@ -2189,9 +2189,9 @@ export default function App() {
         />
       ) : (
         /* Dungeon Exploration & Board View: VIEWPORT-LOCKED WITH PINNED COMMAND DOCK */
-        <div className="h-screen w-screen overflow-hidden flex flex-col md:flex-row hq-stonewall">
+        <div className="hq-game-shell hq-stonewall">
           {/* Main Dungeon Arena: Scrollable board arena with auto-focus centering */}
-          <main className="flex-1 h-full overflow-auto flex flex-col items-center justify-start p-4 sm:p-8 relative select-none min-h-0">
+          <main className="hq-board-main relative select-none">
             <DungeonBoard
               quest={activeQuest}
               heroes={heroes}
