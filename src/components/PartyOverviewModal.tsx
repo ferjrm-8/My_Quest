@@ -26,15 +26,10 @@ export const PartyOverviewModal: React.FC<PartyOverviewModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 animate-in fade-in duration-200">
       <div className="relative w-full max-w-4xl max-h-[90vh] bg-stone-900 border-2 border-stone-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-stone-200">
         {/* Header */}
-        <div className="bg-stone-950 p-4 border-b border-stone-800 flex items-center justify-between">
+        <div className="bg-stone-950 px-3 py-2.5 border-b border-stone-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className="text-2xl">👥</span>
-            <div>
-              <h2 className="text-base font-bold font-pixel text-amber-300">ESCUADRA DE HÉROES</h2>
-              <p className="text-xs text-stone-400 font-medieval">
-                Estado vital, equipamiento y modo de control de los 4 aventureros
-              </p>
-            </div>
+            <span className="text-xl">👥</span>
+            <h2 className="text-sm sm:text-base font-bold font-pixel text-amber-300">GRUPO</h2>
           </div>
           <button
             onClick={onClose}
@@ -45,13 +40,13 @@ export const PartyOverviewModal: React.FC<PartyOverviewModalProps> = ({
         </div>
 
         {/* 4 Heroes Cards Grid */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="flex-1 overflow-y-auto p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {heroes.map((hero, idx) => {
             const isActive = idx === activeHeroIndex;
             return (
               <div
                 key={hero.id}
-                className={`p-4 rounded-xl border-2 flex flex-col justify-between transition relative ${
+                className={`p-3 rounded-xl border-2 flex flex-col justify-between transition relative ${
                   hero.isDead
                     ? 'bg-stone-950/60 border-stone-800 opacity-60'
                     : isActive
@@ -61,8 +56,8 @@ export const PartyOverviewModal: React.FC<PartyOverviewModalProps> = ({
               >
                 <div>
                   {/* Top: Portrait + Name + Mode badge */}
-                  <div className="flex items-center gap-3 mb-3">
-                    <HeroPortrait heroClass={hero.heroClass} size={48} />
+                  <div className="flex items-center gap-2.5 mb-2">
+                    <HeroPortrait heroClass={hero.heroClass} size={40} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
                         <span className="font-pixel text-xs text-stone-100 font-bold truncate">{hero.name}</span>
@@ -77,7 +72,7 @@ export const PartyOverviewModal: React.FC<PartyOverviewModalProps> = ({
                   </div>
 
                   {/* AI / Manual Toggle Button */}
-                  <div className="mb-3">
+                  <div className="mb-2">
                     <button
                       onClick={() => onToggleHeroAI(hero.id)}
                       className={`w-full py-1.5 px-2 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 border transition cursor-pointer font-bold ${
@@ -89,23 +84,23 @@ export const PartyOverviewModal: React.FC<PartyOverviewModalProps> = ({
                       {hero.isAI ? (
                         <>
                           <Bot className="w-3.5 h-3.5 text-purple-400" />
-                          <span>CONTROL POR IA</span>
+                          <span>IA</span>
                         </>
                       ) : (
                         <>
                           <User className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>CONTROL MANUAL (JUGADOR)</span>
+                          <span>JUGADOR</span>
                         </>
                       )}
                     </button>
                   </div>
 
                   {/* Health and Mind Stats */}
-                  <div className="space-y-2 mb-3 bg-stone-900/90 p-2.5 rounded-lg border border-stone-800">
+                  <div className="space-y-1.5 mb-2 bg-stone-900/90 p-2 rounded-lg border border-stone-800">
                     <div>
                       <div className="flex items-center justify-between text-[11px] font-pixel text-red-400 mb-1">
                         <span className="flex items-center gap-1">
-                          <Heart className="w-3.5 h-3.5" /> PUNTOS DE CUERPO
+                          <Heart className="w-3.5 h-3.5" /> PV
                         </span>
                         <span>
                           {hero.bodyPoints}/{hero.maxBodyPoints}
@@ -122,7 +117,7 @@ export const PartyOverviewModal: React.FC<PartyOverviewModalProps> = ({
                     <div>
                       <div className="flex items-center justify-between text-[11px] font-pixel text-blue-400 mb-1">
                         <span className="flex items-center gap-1">
-                          <Brain className="w-3.5 h-3.5" /> PUNTOS DE MENTE
+                          <Brain className="w-3.5 h-3.5" /> MENTE
                         </span>
                         <span>
                           {hero.mindPoints}/{hero.maxMindPoints}
@@ -138,39 +133,30 @@ export const PartyOverviewModal: React.FC<PartyOverviewModalProps> = ({
                   </div>
 
                   {/* Combat & Treasure Stats */}
-                  <div className="grid grid-cols-2 gap-2 text-[10px] font-pixel text-stone-300 mb-3">
-                    <div className="bg-stone-900/80 p-2 rounded border border-stone-800 flex items-center gap-1.5">
-                      <Swords className="w-3.5 h-3.5 text-red-400" />
-                      <span>{hero.attackDice} Dados Ataque</span>
+                  <div className="grid grid-cols-4 gap-1.5 text-[11px] font-pixel text-stone-300 mb-2" title="Ataque · defensa · oro · PH">
+                    <div className="bg-stone-900/80 px-1.5 py-1.5 rounded border border-stone-800 flex items-center justify-center gap-1">
+                      <Swords className="w-3.5 h-3.5 text-red-400" />{hero.attackDice}
                     </div>
-                    <div className="bg-stone-900/80 p-2 rounded border border-stone-800 flex items-center gap-1.5">
-                      <Shield className="w-3.5 h-3.5 text-blue-400" />
-                      <span>{hero.defendDice} Dados Defensa</span>
+                    <div className="bg-stone-900/80 px-1.5 py-1.5 rounded border border-stone-800 flex items-center justify-center gap-1">
+                      <Shield className="w-3.5 h-3.5 text-blue-400" />{hero.defendDice}
                     </div>
-                    <div className="bg-stone-900/80 p-2 rounded border border-stone-800 flex items-center gap-1.5 text-amber-400 font-bold">
-                      <Coins className="w-3.5 h-3.5" />
-                      <span>{hero.gold} Monedas</span>
+                    <div className="bg-stone-900/80 px-1.5 py-1.5 rounded border border-stone-800 flex items-center justify-center gap-1 text-amber-400 font-bold">
+                      <Coins className="w-3.5 h-3.5" />{hero.gold}
                     </div>
-                    <div className="bg-stone-900/80 p-2 rounded border border-stone-800 flex items-center gap-1.5 text-cyan-400 font-bold">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>{hero.skillPoints} Puntos Hab.</span>
+                    <div className="bg-stone-900/80 px-1.5 py-1.5 rounded border border-stone-800 flex items-center justify-center gap-1 text-cyan-400 font-bold">
+                      <Sparkles className="w-3.5 h-3.5" />{hero.skillPoints}
                     </div>
                   </div>
 
                   {/* Inventory & Spells info */}
-                  <div className="space-y-1 text-[10px] font-pixel text-stone-400 mb-3">
-                    <div className="text-stone-300 font-bold">ARMA / EQUIPO:</div>
-                    <div className="text-stone-400 text-[10px] bg-stone-900/60 p-1.5 rounded border border-stone-800/80">
-                      {hero.inventory.length > 0 ? hero.inventory.map((i) => i.name).join(', ') : 'Sin armas'}
+                  <div className="space-y-1 text-[10px] font-pixel text-stone-400">
+                    <div className="truncate bg-stone-900/60 px-1.5 py-1.5 rounded border border-stone-800/80" title={hero.inventory.map((i) => i.name).join(', ')}>
+                      🎒 {hero.inventory.length > 0 ? hero.inventory.map((i) => i.name).join(', ') : 'Sin equipo'}
                     </div>
-
                     {hero.spells.length > 0 && (
-                      <>
-                        <div className="text-stone-300 font-bold mt-2">HECHIZOS ARCANOS:</div>
-                        <div className="text-blue-300 text-[9px] bg-blue-950/40 p-1.5 rounded border border-blue-900/60">
-                          {hero.spells.filter((s) => !s.isUsed).length} disponibles de {hero.spells.length}
-                        </div>
-                      </>
+                      <div className="text-blue-300 bg-blue-950/40 px-1.5 py-1.5 rounded border border-blue-900/60">
+                        ✨ {hero.spells.filter((s) => !s.isUsed).length}/{hero.spells.length} hechizos
+                      </div>
                     )}
                   </div>
                 </div>
@@ -199,7 +185,7 @@ export const PartyOverviewModal: React.FC<PartyOverviewModalProps> = ({
             onClick={onClose}
             className="px-5 py-2 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-lg font-pixel text-xs border border-stone-700 transition cursor-pointer font-bold"
           >
-            VOLVER AL TABLERO
+            VOLVER
           </button>
         </div>
       </div>

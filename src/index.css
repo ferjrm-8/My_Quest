@@ -226,16 +226,15 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     flex: 0 0 auto;
   }
 }
-/* Short landscape (phone on its side): compact HUD, log list hidden so the
-   action buttons stay reachable without hunting through scroll. */
+/* Short landscape (phone on its side): compact HUD; only the last log line
+   shows (in the log bar) so actions stay reachable without scrolling. */
 @media (orientation: landscape) and (max-height: 500px) {
   .hq-hud { width: clamp(288px, 40vw, 344px); }
   .hq-hud-log-list { display: none; }
   .hq-hud-body { padding: 0.5rem !important; }
   .hq-hud-top { padding: 0.5rem !important; }
 }
-/* Portrait phone: keep the log header (full log is one tap away) but drop the
-   recent-entries list so actions get the space. */
+/* Portrait phone: only the last log line shows; full log is one tap away. */
 @media (orientation: portrait) and (max-width: 767px) {
   .hq-hud-log-list { display: none; }
 }
@@ -256,12 +255,14 @@ div[class~="fixed"][class~="inset-0"] > div {
   div[class~="fixed"][class~="inset-0"] > div { max-height: calc(100dvh - 2rem); }
 }
 
-/* Portrait: HUD gets a bit more height so movement/actions are thumb-close;
-   hero card compacts (mind/stats still in Grupo modal). */
+/* Portrait: HUD height sized for the compact icon grid (header + hero +
+   actions + last log line) so the board keeps the rest of the screen. */
 @media (orientation: portrait) {
-  .hq-hud { height: min(54dvh, 560px); }
+  .hq-hud { height: min(50dvh, 540px); }
 }
-@media (orientation: portrait) and (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
-  .hq-hero-title, .hq-hero-mind, .hq-hero-stats { display: none; }
-  .hq-hero-card { padding: 0.5rem 0.75rem !important; }
+
+/* Small screens: tighter pixel type and modal chrome, same identity. */
+@media (max-width: 767px) {
+  .font-pixel { letter-spacing: 0.02em; }
+  .hq-modal-frame { box-shadow: 0 0 0 3px #1c1108, 0 0 0 4px #6b4423, 0 16px 40px rgba(0,0,0,0.9); }
 }

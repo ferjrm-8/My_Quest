@@ -4,7 +4,8 @@ import { QUESTS } from './data/questsData';
 import { createInitialHeroes } from './data/heroesData';
 import { rollCombatDice, rollMovementDice } from './utils/dice';
 import { audio } from './utils/audio';
-import { canCrossBoundary, getSmartAIMove, getMonsterMovePath, getReachableDestinations, hasLineOfSight, findBFSPath } from './utils/pathfinding';
+import { canCrossBoundary, getMonsterMovePath, getReachableDestinations, hasLineOfSight, findBFSPath } from './utils/pathfinding';
+import { planAIHeroTurn } from './utils/aiPlanner';
 import { recomputeHeroStats, effectiveAttackDice, effectiveDefendDice, movementModifier, hasSkill } from './utils/heroStats';
 import { generateProceduralQuest } from './utils/dungeonGenerator';
 
@@ -33,6 +34,7 @@ interface SavedGame {
   activeHeroIndex?: number;
   roundNumber?: number;
   logs?: GameLog[];
+  savedAt?: number;
 }
 
 function loadSave(): SavedGame | null {
@@ -51,6 +53,7 @@ export default function App() {
   const [initialSave] = useState<SavedGame | null>(() => loadSave());
   const [hasSavedGame, setHasSavedGame] = useState<boolean>(Boolean(initialSave));
   const [savedInDungeon, setSavedInDungeon] = useState<boolean>(Boolean(initialSave?.inDungeon));
+  const [savedAt, setSavedAt] = useState<number | undefined>(initialSave?.savedAt);
   const [completedQuests, setCompletedQuests] = useState<string[]>(initialSave?.completedQuests || []);
 
   // Game Navigation & Phase (always land on title; continue from there)
@@ -77,8 +80,13 @@ export default function App() {
   const [hasRolledMovement, setHasRolledMovement] = useState<boolean>(false);
   const [hasActed, setHasActed] = useState<boolean>(false);
 
-  // AI companion visited tiles tracking (prevents oscillation)
+  // AI companion exploration memory, kept for the whole quest: tiles seen,
+  // tiles stood on, tiles stepped on this turn, corridor trap searches.
   const aiVisitedThisTurn = useRef<Set<string>>(new Set());
+  const aiSeenTiles = useRef<Set<string>>(new Set());
+  const aiStoodTiles = useRef<Set<string>>(new Set());
+  const aiTrapSearchTiles = useRef<Set<string>>(new Set());
+  const aiPlanGuard = useRef<{ key: string; count: number }>({ key: '', count: 0 });
 
   // Modals
   const [showInstructions, setShowInstructions] = useState<boolean>(false);
@@ -127,8 +135,10 @@ export default function App() {
           activeHeroIndex,
           roundNumber,
           logs: logs.slice(-60),
+          savedAt: Date.now(),
         };
         localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+        setSavedAt(save.savedAt);
         setHasSavedGame(true);
       } catch {
         // storage full/unavailable: game continues in memory
@@ -160,6 +170,28 @@ export default function App() {
 
   const activeHero = heroes[activeHeroIndex] || heroes[0];
   const activeActorTile = activeActorOverride || (activeHero ? { x: activeHero.x, y: activeHero.y } : null);
+
+  // Keep the AI exploration memory current: revealed rooms, corridor in
+  // sight of any hero, and every tile a hero has stood on.
+  useEffect(() => {
+    if (gamePhase !== 'dungeon') return;
+    for (const room of activeQuest.rooms) {
+      if (!room.revealed) continue;
+      for (let x = room.x; x < room.x + room.w; x++) {
+        for (let y = room.y; y < room.y + room.h; y++) aiSeenTiles.current.add(`${x},${y}`);
+      }
+    }
+    for (const h of heroes) {
+      if (h.isDead) continue;
+      aiStoodTiles.current.add(`${h.x},${h.y}`);
+      aiSeenTiles.current.add(`${h.x},${h.y}`);
+      for (let x = Math.max(0, h.x - 6); x <= Math.min(activeQuest.mapWidth - 1, h.x + 6); x++) {
+        for (let y = Math.max(0, h.y - 6); y <= Math.min(activeQuest.mapHeight - 1, h.y + 6); y++) {
+          if (Math.hypot(h.x - x, h.y - y) <= 5.5) aiSeenTiles.current.add(`${x},${y}`);
+        }
+      }
+    }
+  }, [gamePhase, heroes, activeQuest]);
 
   // Initialize a quest
   const startQuest = useCallback((questToStart: Quest, opts: { heal?: 'full' | 'partial' } = {}) => {
@@ -206,6 +238,10 @@ export default function App() {
     setHasRolledMovement(false);
     setHasActed(false);
     aiVisitedThisTurn.current.clear();
+    aiSeenTiles.current.clear();
+    aiStoodTiles.current.clear();
+    aiTrapSearchTiles.current.clear();
+    aiPlanGuard.current = { key: '', count: 0 };
     setGamePhase('dungeon');
     setSavedInDungeon(true);
     setOutcomeState({ isOpen: false, isVictory: false });
@@ -1940,29 +1976,29 @@ export default function App() {
     }
   }, [heroes, activeHero, activeHeroIndex, gamePhase, isMorcarTurn, outcomeState.isOpen, combatState, addLog]);
 
-  // Automated Smart AI Hero behavior with full resource management
+  // AI companions: resource decisions here, board decisions in aiPlanner
+  // (exploration with memory, door assignment, combat, loot, escort).
   useEffect(() => {
     if (gamePhase !== 'dungeon' || isMorcarTurn || !activeHero.isAI || activeHero.isDead || combatState || isAnimatingMove || outcomeState.isOpen) {
       return;
     }
 
     const aiTimer = setTimeout(() => {
-      // 0. Emergency Potion Drink if HP is low (<= 50% HP or <= 3 HP)
-      if (activeHero.bodyPoints <= Math.ceil(activeHero.maxBodyPoints * 0.5)) {
-        const potionIdx = activeHero.inventory.findIndex(
-          (i) => i.type === 'potion' || i.name.toLowerCase().includes('poción')
-        );
+      // 0. Healing potion only when it is worth it, and only a healing one
+      const missingHp = activeHero.maxBodyPoints - activeHero.bodyPoints;
+      if (activeHero.bodyPoints <= 3 || (missingHp >= 4 && activeHero.bodyPoints <= activeHero.maxBodyPoints / 2)) {
+        const potionIdx = activeHero.inventory.findIndex((i) => i.effect === 'heal_4');
         if (potionIdx >= 0) {
           audio.playLoot();
           const potion = activeHero.inventory[potionIdx];
           const newHp = Math.min(activeHero.maxBodyPoints, activeHero.bodyPoints + 4);
-          const updatedInventory = activeHero.inventory.filter((_, idx) => idx !== potionIdx);
-          const updatedHero = { ...activeHero, bodyPoints: newHp, inventory: updatedInventory };
+          const updatedHero = {
+            ...activeHero,
+            bodyPoints: newHp,
+            inventory: activeHero.inventory.filter((_, idx) => idx !== potionIdx),
+          };
           setHeroes((prev) => prev.map((h) => (h.id === updatedHero.id ? updatedHero : h)));
-          addLog(
-            `🧪 ¡${activeHero.name} (IA) bebe una ${potion.name} y recupera 4 PV! (${newHp}/${activeHero.maxBodyPoints} PV)`,
-            'loot'
-          );
+          addLog(`🧪 ${activeHero.name} bebe una ${potion.name} y recupera PV (${newHp}/${activeHero.maxBodyPoints}).`, 'loot');
           return;
         }
       }
@@ -1973,9 +2009,10 @@ export default function App() {
         return;
       }
 
-      // 2. Heal only when it is worth it (3+ PV missing or critical)
+      // 2. Spells with a clear payoff: heal the badly hurt, hurt or stop
+      //    dangerous monsters, Valor on the hero about to strike.
       if (canCastSpell && !hasActed) {
-        const healSpell = activeHero.spells.find((s) => !s.isUsed && s.effectType === 'heal');
+        const healSpell = activeHero.spells.find((sp) => !sp.isUsed && sp.effectType === 'heal');
         if (healSpell) {
           const injuredAlly = heroes
             .filter((h) => !h.isDead && h.maxBodyPoints - h.bodyPoints >= 3)
@@ -1985,43 +2022,72 @@ export default function App() {
             return;
           }
         }
-        // Offensive magic at the most dangerous visible monster
+        const visibleMonsters = activeQuest.monsters.filter(
+          (m) => !m.isDead && m.revealed && hasLineOfSight(activeHero, m, activeQuest, 10)
+        );
+        const stopSpell = activeHero.spells.find(
+          (sp) => !sp.isUsed && (sp.effectType === 'sleep' || sp.effectType === 'tempest')
+        );
+        const bigThreat = visibleMonsters
+          .filter((m) => m.isBoss || m.attackDice >= 4)
+          .sort((a, b) => Number(b.isBoss) - Number(a.isBoss))[0];
+        if (stopSpell && bigThreat && !bigThreat.stunnedTurns) {
+          handleCastSpell(stopSpell, bigThreat.id, 'monster');
+          return;
+        }
         const dmgSpell =
-          activeHero.spells.find((s) => !s.isUsed && s.effectType === 'genie') ||
-          activeHero.spells.find((s) => !s.isUsed && s.effectType === 'damage');
+          activeHero.spells.find((sp) => !sp.isUsed && sp.effectType === 'genie') ||
+          activeHero.spells.find((sp) => !sp.isUsed && sp.effectType === 'damage');
         if (dmgSpell) {
-          const targets = activeQuest.monsters
-            .filter((m) => !m.isDead && m.revealed && hasLineOfSight(activeHero, m, activeQuest, 10))
-            .sort((a, b) => Number(b.isBoss) - Number(a.isBoss) || b.bodyPoints - a.bodyPoints);
+          const targets = visibleMonsters.sort(
+            (a, b) => Number(b.isBoss) - Number(a.isBoss) || b.bodyPoints - a.bodyPoints
+          );
           if (targets.length > 0 && (targets[0].isBoss || targets[0].bodyPoints >= 2)) {
             handleCastSpell(dmgSpell, targets[0].id, 'monster');
             return;
           }
         }
-      }
-
-      // 2b. Objectives complete: head for the stairs and escape
-      if (areAllObjectivesComplete) {
-        if (activeHeroOnExit) {
-          handleEscape();
-          return;
-        }
-        if (movementRemaining > 0) {
-          const exitDest = validHeroMoveDestinations
-            .slice()
-            .sort(
-              (a, b) =>
-                Math.abs(a.x - activeQuest.exitPosition.x) + Math.abs(a.y - activeQuest.exitPosition.y) -
-                (Math.abs(b.x - activeQuest.exitPosition.x) + Math.abs(b.y - activeQuest.exitPosition.y))
-            )[0];
-          if (exitDest) {
-            handleTileClick(exitDest.x, exitDest.y);
+        const valorSpell = activeHero.spells.find((sp) => !sp.isUsed && sp.effectType === 'buff_attack');
+        if (valorSpell) {
+          const striker = heroes.find(
+            (h) =>
+              !h.isDead &&
+              h.id !== activeHero.id &&
+              activeQuest.monsters.some(
+                (m) => !m.isDead && m.revealed && Math.max(Math.abs(m.x - h.x), Math.abs(m.y - h.y)) === 1
+              )
+          );
+          if (striker) {
+            handleCastSpell(valorSpell, striker.id, 'hero');
             return;
           }
         }
       }
 
-      // 2c. Active skill when it clearly pays off
+      // 3. Strength potion before hitting something big
+      if (!hasActed && !activeHero.attackBonusNextAttack) {
+        const strengthIdx = activeHero.inventory.findIndex((i) => i.effect === 'strength_buff');
+        const bigAdjacent = activeQuest.monsters.some(
+          (m) =>
+            !m.isDead &&
+            m.revealed &&
+            Math.max(Math.abs(m.x - activeHero.x), Math.abs(m.y - activeHero.y)) === 1 &&
+            (m.isBoss || m.bodyPoints >= 3)
+        );
+        if (strengthIdx >= 0 && bigAdjacent) {
+          audio.playLoot();
+          const updatedHero = {
+            ...activeHero,
+            attackBonusNextAttack: (activeHero.attackBonusNextAttack || 0) + 2,
+            inventory: activeHero.inventory.filter((_, idx) => idx !== strengthIdx),
+          };
+          setHeroes((prev) => prev.map((h) => (h.id === updatedHero.id ? updatedHero : h)));
+          addLog(`🍷 ${activeHero.name} bebe la Poción de Fuerza: +2 dados en su próximo golpe.`, 'loot');
+          return;
+        }
+      }
+
+      // 4. Active skill when it clearly pays off
       if (
         !hasActed &&
         unlockedActiveSkill &&
@@ -2037,60 +2103,83 @@ export default function App() {
         }
       }
 
-      // 3. If adjacent unsearched furniture is present, search it!
-      if (!hasActed && adjacentFurniture.length > 0) {
-        handleSearchAdjacentFurniture();
-        return;
-      }
+      // 5. Board decision from the planner
+      const plan = planAIHeroTurn({
+        hero: activeHero,
+        quest: activeQuest,
+        heroes,
+        movementRemaining,
+        hasActed,
+        objectiveComplete: areAllObjectivesComplete,
+        seenTiles: aiSeenTiles.current,
+        stoodTiles: aiStoodTiles.current,
+        visitedThisTurn: aiVisitedThisTurn.current,
+        trapSearchTiles: aiTrapSearchTiles.current,
+      });
 
-      // 4. If in room with no monsters and room hasn't been searched for treasure, search treasure!
-      if (!hasActed && canSearchTreasure) {
-        handleSearchTreasure();
-        return;
-      }
-
-      // 5. Disarm trap if adjacent
-      if (!hasActed && canDisarmTrap) {
-        handleDisarmTrap();
-        return;
-      }
-
-      // 6. If targetable monster is present, attack!
-      if (targetableMonsters.length > 0 && !hasActed) {
-        const targetMonster = activeQuest.monsters.find((m) => m.id === targetableMonsters[0]);
-        if (targetMonster) {
-          handleMonsterClick(targetMonster);
+      // Loop guard: the same plan three ticks in a row means something is
+      // stuck; end the turn instead of spinning.
+      const planKey = `${activeHero.id}:${roundNumber}:${plan.kind}:${plan.kind === 'move' ? `${plan.x},${plan.y}` : plan.reason}`;
+      if (aiPlanGuard.current.key === planKey) {
+        aiPlanGuard.current.count += 1;
+        if (aiPlanGuard.current.count >= 3) {
+          aiPlanGuard.current = { key: '', count: 0 };
+          handleEndTurn();
           return;
         }
+      } else {
+        aiPlanGuard.current = { key: planKey, count: 1 };
       }
 
-      // 7. If closed door is adjacent AND no active revealed monsters are present, open it!
-      const hasRevealedMonsters = activeQuest.monsters.some((m) => !m.isDead && m.revealed);
-      if (adjacentDoors.length > 0 && !hasRevealedMonsters) {
-        handleOpenDoor(adjacentDoors[0]);
-        return;
-      }
-
-      // 8. Use smart BFS pathfinder (supporting ally pass-through!) towards monsters, doors, or party leader
-      if (movementRemaining > 0) {
-        const smartStep = getSmartAIMove(
-          activeHero,
-          activeQuest,
-          heroes,
-          activeQuest.monsters,
-          aiVisitedThisTurn.current,
-          movementRemaining
-        );
-
-        if (smartStep) {
-          aiVisitedThisTurn.current.add(`${smartStep.x},${smartStep.y}`);
-          handleTileClick(smartStep.x, smartStep.y);
+      switch (plan.kind) {
+        case 'attack': {
+          const monster = activeQuest.monsters.find((m) => m.id === plan.monsterId);
+          if (monster) handleMonsterClick(monster);
+          else handleEndTurn();
           return;
         }
+        case 'openDoor': {
+          const door = activeQuest.doors.find((d) => d.id === plan.doorId);
+          if (door) handleOpenDoor(door);
+          else handleEndTurn();
+          return;
+        }
+        case 'move': {
+          for (const pt of plan.path) aiVisitedThisTurn.current.add(`${pt.x},${pt.y}`);
+          // Walk to the planned tile; if the reachable set disagrees (ally
+          // shuffled meanwhile), take the farthest planned tile it allows.
+          const dest =
+            validHeroMoveDestinations.find((d) => d.x === plan.x && d.y === plan.y) ||
+            [...plan.path]
+              .reverse()
+              .map((pt) => validHeroMoveDestinations.find((d) => d.x === pt.x && d.y === pt.y))
+              .find(Boolean);
+          if (dest) handleTileClick(dest.x, dest.y);
+          else handleEndTurn();
+          return;
+        }
+        case 'searchTraps':
+          aiTrapSearchTiles.current.add(`${activeHero.x},${activeHero.y}`);
+          handleSearchTraps();
+          return;
+        case 'searchTreasure':
+          handleSearchTreasure();
+          return;
+        case 'searchFurniture': {
+          const furn = activeQuest.furniture.find((f) => f.id === plan.furnitureId);
+          if (furn) handleFurnitureClick(furn);
+          else handleEndTurn();
+          return;
+        }
+        case 'disarmTrap':
+          handleDisarmTrap();
+          return;
+        case 'escape':
+          handleEscape();
+          return;
+        default:
+          handleEndTurn();
       }
-
-      // 9. End turn
-      handleEndTurn();
     }, 450);
 
     return () => clearTimeout(aiTimer);
@@ -2101,12 +2190,6 @@ export default function App() {
     hasRolledMovement,
     hasActed,
     movementRemaining,
-    targetableMonsters,
-    adjacentDoors,
-    adjacentFurniture,
-    canSearchTreasure,
-    canSearchTraps,
-    canDisarmTrap,
     canCastSpell,
     combatState,
     activeQuest,
@@ -2116,9 +2199,9 @@ export default function App() {
     isAnimatingMove,
     outcomeState.isOpen,
     areAllObjectivesComplete,
-    activeHeroOnExit,
     validHeroMoveDestinations,
     unlockedActiveSkill,
+    roundNumber,
   ]);
 
   // After the outcome: classic campaign advances quest 1 -> 2 -> procedural;
@@ -2184,6 +2267,11 @@ export default function App() {
           currentFloor={currentFloor}
           hasSavedGame={hasSavedGame && savedInDungeon}
           savedQuestTitle={activeQuest.title}
+          savedMeta={{
+            modeLabel: activeQuest.mode === 'procedural' ? 'Aleatoria' : 'Clásica',
+            floor: activeQuest.floor || currentFloor,
+            savedAt: savedAt ? new Date(savedAt).toISOString() : undefined,
+          }}
           onContinueSaved={handleContinueSaved}
           onDeleteSave={handleDeleteSave}
         />

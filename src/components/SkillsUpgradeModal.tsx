@@ -161,17 +161,12 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
       <div className="relative w-full max-w-5xl max-h-[90vh] hq-panel hq-modal-frame rounded-lg flex flex-col overflow-hidden text-stone-200">
         {/* Header */}
-        <div className="bg-gradient-to-r from-red-950 via-stone-900 to-amber-950 p-4 border-b-2 border-amber-600 flex items-center justify-between">
+        <div className="bg-gradient-to-r from-red-950 via-stone-900 to-amber-950 px-3 py-2.5 border-b-2 border-amber-600 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Award className="w-7 h-7 text-amber-400" />
-            <div>
-              <h2 className="text-xl font-bold font-pixel text-amber-300 tracking-wider">
-                HABILIDADES Y ARSENAL DE LOS HÉROES
-              </h2>
-              <p className="text-xs text-amber-200/70 font-medieval italic">
-                Desbloquea dones ancestrales, adquiere pertrechos de la armería imperial y forja tu leyenda
-              </p>
-            </div>
+            <Award className="w-6 h-6 text-amber-400 shrink-0" />
+            <h2 className="text-sm sm:text-base font-bold font-pixel text-amber-300 tracking-wider">
+              MEJORAS Y ARMERÍA
+            </h2>
           </div>
           <button
             onClick={onClose}
@@ -189,16 +184,16 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
               <button
                 key={hero.id}
                 onClick={() => setSelectedHeroId(hero.id)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded border font-pixel text-xs transition ${
+                className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border font-pixel text-[11px] transition shrink-0 ${
                   isSelected
                     ? 'bg-amber-950/80 border-amber-500 text-amber-300 shadow-md'
                     : 'bg-stone-900/60 border-stone-800 text-stone-400 hover:text-stone-200 hover:border-stone-700'
                 }`}
               >
-                <HeroPortrait heroClass={hero.heroClass} size={28} />
+                <HeroPortrait heroClass={hero.heroClass} size={26} />
                 <div className="text-left">
                   <div>{hero.name}</div>
-                  <div className="text-[10px] text-stone-400 font-sans flex items-center gap-2 mt-0.5">
+                  <div className="text-[10px] text-stone-400 flex items-center gap-2">
                     <span className="text-amber-400 font-bold">{hero.gold} 🪙</span>
                     <span className="text-cyan-400 font-bold">{hero.skillPoints} 💎</span>
                   </div>
@@ -209,123 +204,93 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
         </div>
 
         {/* Current Hero Stat Banner */}
-        <div className="bg-stone-950/90 px-6 py-3 border-b border-stone-800 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <HeroPortrait heroClass={currentHero.heroClass} size={50} />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-pixel text-sm text-amber-300">{currentHero.name}</span>
-                <span className="text-xs text-stone-400 italic">({currentHero.title})</span>
-              </div>
-              <div className="flex items-center gap-4 text-xs font-pixel mt-1 text-stone-300">
-                <span className="flex items-center gap-1 text-red-400">
-                  <Heart className="w-3.5 h-3.5" /> {currentHero.bodyPoints}/{currentHero.maxBodyPoints} Cuerpo
-                </span>
-                <span className="flex items-center gap-1 text-blue-400">
-                  <Brain className="w-3.5 h-3.5" /> {currentHero.mindPoints}/{currentHero.maxMindPoints} Mente
-                </span>
-                <span className="flex items-center gap-1 text-amber-400">
-                  <Swords className="w-3.5 h-3.5" /> {currentHero.attackDice} Dados Atq
-                </span>
-                <span className="flex items-center gap-1 text-emerald-400">
-                  <Shield className="w-3.5 h-3.5" /> {currentHero.defendDice} Dados Def
-                </span>
-              </div>
-            </div>
+        <div className="bg-stone-950/90 px-3 py-2 border-b border-stone-800 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <HeroPortrait heroClass={currentHero.heroClass} size={36} />
+          <span className="font-pixel text-xs text-amber-300">{currentHero.name}</span>
+          <div className="flex items-center gap-2.5 text-[11px] font-pixel text-stone-300" title="PV · mente · ataque · defensa">
+            <span className="flex items-center gap-0.5 text-red-400 font-bold">
+              <Heart className="w-3.5 h-3.5" />{currentHero.bodyPoints}/{currentHero.maxBodyPoints}
+            </span>
+            <span className="flex items-center gap-0.5 text-blue-400 font-bold">
+              <Brain className="w-3.5 h-3.5" />{currentHero.mindPoints}/{currentHero.maxMindPoints}
+            </span>
+            <span className="flex items-center gap-0.5 text-amber-400 font-bold">
+              <Swords className="w-3.5 h-3.5" />{currentHero.attackDice}
+            </span>
+            <span className="flex items-center gap-0.5 text-emerald-400 font-bold">
+              <Shield className="w-3.5 h-3.5" />{currentHero.defendDice}
+            </span>
           </div>
-
-          <div className="flex items-center gap-4 bg-stone-900/90 px-4 py-2 rounded-lg border border-stone-700">
-            <div className="flex items-center gap-1.5 text-amber-400 font-pixel text-xs">
-              <Coins className="w-4 h-4 text-amber-400" />
-              <span>ORO: {currentHero.gold}</span>
-            </div>
-            <div className="h-4 w-px bg-stone-700" />
-            <div className="flex items-center gap-1.5 text-cyan-400 font-pixel text-xs">
-              <Sparkles className="w-4 h-4 text-cyan-400" />
-              <span>PUNTOS HABILIDAD: {currentHero.skillPoints}</span>
-            </div>
+          <div className="ml-auto flex items-center gap-2.5 bg-stone-900/90 px-2.5 py-1.5 rounded-lg border border-stone-700 text-[11px] font-pixel">
+            <span className="flex items-center gap-1 text-amber-400 font-bold">
+              <Coins className="w-3.5 h-3.5" />{currentHero.gold}
+            </span>
+            <span className="flex items-center gap-1 text-cyan-400 font-bold" title="Puntos de habilidad">
+              <Sparkles className="w-3.5 h-3.5" />{currentHero.skillPoints} PH
+            </span>
           </div>
         </div>
 
         {/* Sub-view navigation */}
-        <div className="flex border-b border-stone-800 bg-stone-900/80 px-6 text-xs font-pixel">
+        <div className="flex border-b border-stone-800 bg-stone-900/80 px-2 text-[11px] font-pixel overflow-x-auto">
           <button
             onClick={() => setViewTab('skills')}
-            className={`py-3 px-4 border-b-2 transition flex items-center gap-2 ${
+            className={`py-2.5 px-3 border-b-2 whitespace-nowrap shrink-0 transition flex items-center gap-2 ${
               viewTab === 'skills'
                 ? 'border-amber-500 text-amber-300 bg-stone-850'
                 : 'border-transparent text-stone-400 hover:text-stone-200'
             }`}
           >
             <Award className="w-4 h-4" />
-            Árbol de Habilidades ({currentHero.skills.filter((s) => s.unlocked).length}/{currentHero.skills.length})
+            HABILIDADES ({currentHero.skills.filter((s) => s.unlocked).length}/{currentHero.skills.length})
           </button>
           <button
             onClick={() => setViewTab('shop')}
-            className={`py-3 px-4 border-b-2 transition flex items-center gap-2 ${
+            className={`py-2.5 px-3 border-b-2 whitespace-nowrap shrink-0 transition flex items-center gap-2 ${
               viewTab === 'shop'
                 ? 'border-amber-500 text-amber-300 bg-stone-850'
                 : 'border-transparent text-stone-400 hover:text-stone-200'
             }`}
           >
             <ShoppingBag className="w-4 h-4" />
-            La Armería (Tienda)
+            ARMERÍA
           </button>
           <button
             onClick={() => setViewTab('inventory')}
-            className={`py-3 px-4 border-b-2 transition flex items-center gap-2 ${
+            className={`py-2.5 px-3 border-b-2 whitespace-nowrap shrink-0 transition flex items-center gap-2 ${
               viewTab === 'inventory'
                 ? 'border-amber-500 text-amber-300 bg-stone-850'
                 : 'border-transparent text-stone-400 hover:text-stone-200'
             }`}
           >
             <Shield className="w-4 h-4" />
-            Inventario ({currentHero.inventory.length})
+            MOCHILA ({currentHero.inventory.length})
           </button>
           {currentHero.spells.length > 0 && (
             <button
               onClick={() => setViewTab('spells')}
-              className={`py-3 px-4 border-b-2 transition flex items-center gap-2 ${
+              className={`py-2.5 px-3 border-b-2 whitespace-nowrap shrink-0 transition flex items-center gap-2 ${
                 viewTab === 'spells'
                   ? 'border-amber-500 text-amber-300 bg-stone-850'
                   : 'border-transparent text-stone-400 hover:text-stone-200'
               }`}
             >
               <Sparkles className="w-4 h-4" />
-              Grimorio de Hechizos ({currentHero.spells.length})
+              HECHIZOS ({currentHero.spells.length})
             </button>
           )}
         </div>
 
         {/* Tab Content */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4">
           {viewTab === 'skills' && (
-            <div className="space-y-4">
-              <div className="bg-gradient-to-r from-stone-950 via-amber-950/40 to-stone-950 p-4 rounded-lg border border-amber-600/50 space-y-1.5 mb-4 shadow">
-                <div className="font-pixel text-xs text-amber-300 flex items-center gap-2 font-bold">
-                  <Sparkles className="w-4 h-4 text-cyan-400" />
-                  ¿PARA QUÉ SIRVEN LOS PUNTOS DE HABILIDAD (💎 PH)?
-                </div>
-                <p className="text-xs text-stone-300 leading-relaxed font-medieval">
-                  Los <strong>Puntos de Habilidad (PH)</strong> representan la experiencia marcial y la maestría arcana que tus héroes acumulan al aniquilar monstruos del Caos y completar misiones.
-                </p>
-                <div className="grid sm:grid-cols-3 gap-2 pt-1 text-[11px] font-sans text-stone-300">
-                  <div className="bg-stone-900/80 p-2 rounded border border-stone-800">
-                    <span className="text-amber-400 font-bold block">1. Golpes y Técnicas</span>
-                    Desbloquea habilidades como <em>Torbellino</em>, <em>Impacto Demoledor</em>, <em>Armonía Silvana</em> o <em>Nova Cósmica</em> para usarlas en combate.
-                  </div>
-                  <div className="bg-stone-900/80 p-2 rounded border border-stone-800">
-                    <span className="text-emerald-400 font-bold block">2. Bonos Permanentes</span>
-                    Aumenta tus Dados de Ataque, Dados de Defensa, Puntos de Cuerpo (vida) y casillas de movimiento para siempre.
-                  </div>
-                  <div className="bg-stone-900/80 p-2 rounded border border-stone-800">
-                    <span className="text-cyan-400 font-bold block">3. Pertrechos y Armas</span>
-                    Visita la pestaña de <strong>La Armería</strong> para comprar espadas, escudos, cotas de malla y pociones con tus monedas de oro.
-                  </div>
-                </div>
-              </div>
+            <div className="space-y-2.5">
+              <p className="flex items-center gap-1.5 text-[11px] font-medieval text-stone-400">
+                <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                💎 PH: se ganan derrotando monstruos y completando misiones.
+              </p>
 
-              <div className="grid md:grid-cols-2 gap-4">
+              <div className="grid sm:grid-cols-2 gap-2.5">
                 {currentHero.skills.map((skill) => {
                   const reqMet = !skill.reqSkillId || currentHero.skills.some((s) => s.id === skill.reqSkillId && s.unlocked);
                   const canAfford = currentHero.gold >= skill.costGold && currentHero.skillPoints >= skill.costSkillPoints;
@@ -333,7 +298,7 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
                   return (
                     <div
                       key={skill.id}
-                      className={`p-4 rounded-lg border-2 transition relative flex flex-col justify-between ${
+                      className={`p-3 rounded-lg border-2 transition relative flex flex-col justify-between ${
                         skill.unlocked
                           ? 'bg-amber-950/20 border-amber-600/70 shadow-md'
                           : reqMet
@@ -342,9 +307,9 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
                       }`}
                     >
                       <div>
-                        <div className="flex items-start justify-between gap-3 mb-2">
-                          <div className="flex items-center gap-3">
-                            <span className="text-3xl p-1 bg-stone-800 rounded border border-stone-700">{skill.icon}</span>
+                        <div className="flex items-start justify-between gap-2 mb-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-2xl p-1 bg-stone-800 rounded border border-stone-700 shrink-0">{skill.icon}</span>
                             <div>
                               <h4 className="font-pixel text-xs text-amber-300">{skill.name}</h4>
                               <span className="text-[10px] text-stone-400 font-pixel uppercase">
@@ -365,28 +330,28 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
                           )}
                         </div>
 
-                        <p className="text-xs text-stone-300 leading-relaxed mt-2">{skill.description}</p>
+                        <p className="text-[11px] text-stone-300 leading-snug mt-1.5">{skill.description}</p>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-stone-800 flex items-center justify-between">
+                      <div className="mt-2.5 pt-2 border-t border-stone-800 flex items-center justify-between">
                         {skill.unlocked ? (
-                          <span className="text-[11px] text-emerald-300 italic">Habilidad activa permanentemente en tu ficha.</span>
+                          <span className="text-[11px] text-emerald-300">✓ Activa</span>
                         ) : !reqMet ? (
                           <span className="text-[11px] text-red-400 flex items-center gap-1">
-                            <Lock className="w-3 h-3" /> Requiere habilidad previa
+                            <Lock className="w-3 h-3" /> Requiere la anterior
                           </span>
                         ) : (
                           <button
                             onClick={() => handleUnlockSkill(skill)}
                             disabled={!canAfford}
-                            className={`px-4 py-2 rounded font-pixel text-xs transition border flex items-center gap-2 ${
+                            className={`px-3 py-2 rounded-lg font-pixel text-[11px] transition border flex items-center gap-1.5 ${
                               canAfford
                                 ? 'bg-amber-600 hover:bg-amber-500 text-stone-950 border-amber-400 cursor-pointer font-bold'
                                 : 'bg-stone-800 text-stone-500 border-stone-700 cursor-not-allowed'
                             }`}
                           >
                             <Sparkles className="w-3.5 h-3.5" />
-                            {canAfford ? 'DESBLOQUEAR HABILIDAD' : 'RECURSOS INSUFICIENTES'}
+                            {canAfford ? 'DESBLOQUEAR' : 'SIN RECURSOS'}
                           </button>
                         )}
                       </div>
@@ -398,12 +363,8 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
           )}
 
           {viewTab === 'shop' && (
-            <div className="space-y-4">
-              <div className="text-xs text-stone-400 font-medieval mb-3 bg-stone-950/40 p-3 rounded border border-stone-800">
-                La Armería Imperial ofrece pertrechos forjados por los mejores artesanos. Las armas aumentan los Dados de Ataque y las protecciones mejoran tus Dados de Defensa.
-              </div>
-
-              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="space-y-2.5">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {SHOP_ITEMS.map((item) => {
                   const usable = item.usableBy.includes(currentHero.heroClass);
                   const canAfford = currentHero.gold >= item.cost;
@@ -414,7 +375,7 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className={`p-4 rounded-lg border-2 transition flex flex-col justify-between ${
+                      className={`p-3 rounded-lg border-2 transition flex flex-col justify-between ${
                         usable
                           ? 'bg-stone-950/70 border-stone-700 hover:border-amber-700/70'
                           : 'bg-stone-950/30 border-stone-800 opacity-50'
@@ -422,19 +383,19 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
                     >
                       <div>
                         <div className="flex items-start justify-between mb-2">
-                          <span className="text-3xl p-1 bg-stone-800 rounded border border-stone-700">{item.icon}</span>
+                          <span className="text-2xl p-1 bg-stone-800 rounded border border-stone-700">{item.icon}</span>
                           <span className="font-pixel text-xs text-amber-400">{item.cost} 🪙</span>
                         </div>
                         <h4 className="font-pixel text-xs text-amber-300">{item.name}</h4>
                         <div className="text-[10px] text-stone-400 uppercase font-pixel mt-0.5">
                           {item.type} {item.twoHanded && '• Dos manos'} {item.rangedAttack && '• A distancia'}
                         </div>
-                        <p className="text-xs text-stone-300 mt-2">{item.description}</p>
+                        <p className="text-[11px] text-stone-300 leading-snug mt-1.5">{item.description}</p>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-stone-800 flex items-center justify-between">
+                      <div className="mt-2.5 pt-2 border-t border-stone-800 flex items-center justify-between">
                         {!usable ? (
-                          <span className="text-[10px] text-red-400">No utilizable por esta clase</span>
+                          <span className="text-[10px] text-red-400">No lo puede usar</span>
                         ) : (
                           <button
                             onClick={() => handleBuyItem(item)}
@@ -445,7 +406,7 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
                                 : 'bg-stone-800 text-stone-500 border-stone-700 cursor-not-allowed'
                             }`}
                           >
-                            {alreadyOwned ? 'YA EQUIPADO' : canAfford ? 'COMPRAR' : 'ORO INSUFICIENTE'}
+                            {alreadyOwned ? 'YA EQUIPADO' : canAfford ? 'COMPRAR' : 'SIN ORO'}
                           </button>
                         )}
                       </div>
@@ -457,31 +418,27 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
           )}
 
           {viewTab === 'inventory' && (
-            <div className="space-y-4">
-              <div className="text-xs text-stone-400 font-medieval mb-3 bg-stone-950/40 p-3 rounded border border-stone-800">
-                Objetos, armas y pociones transportadas actualmente por {currentHero.name}. Puedes beber pociones de curación en cualquier momento.
-              </div>
-
+            <div className="space-y-2.5">
               {currentHero.inventory.length === 0 ? (
-                <div className="text-center py-12 text-stone-500 font-pixel text-xs">
-                  El morral de {currentHero.name} está vacío. Visita la Armería para pertrecharte.
+                <div className="text-center py-8 text-stone-500 font-pixel text-xs">
+                  🎒 Mochila vacía
                 </div>
               ) : (
-                <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {currentHero.inventory.map((item, index) => (
                     <div
                       key={index}
-                      className="p-4 rounded-lg border-2 border-stone-700 bg-stone-950/80 flex flex-col justify-between"
+                      className="p-3 rounded-lg border-2 border-stone-700 bg-stone-950/80 flex flex-col justify-between"
                     >
                       <div>
                         <div className="flex items-center gap-3 mb-2">
-                          <span className="text-3xl p-1 bg-stone-800 rounded border border-stone-700">{item.icon}</span>
+                          <span className="text-2xl p-1 bg-stone-800 rounded border border-stone-700">{item.icon}</span>
                           <div>
                             <h4 className="font-pixel text-xs text-amber-300">{item.name}</h4>
                             <span className="text-[10px] text-stone-400 uppercase font-pixel">{item.type}</span>
                           </div>
                         </div>
-                        <p className="text-xs text-stone-300">{item.description}</p>
+                        <p className="text-[11px] text-stone-300 leading-snug">{item.description}</p>
                       </div>
 
                       {item.consumable && (item.effect === 'heal_4' || item.effect === 'strength_buff') && (
@@ -500,31 +457,27 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
           )}
 
           {viewTab === 'spells' && currentHero.spells.length > 0 && (
-            <div className="space-y-4">
-              <div className="text-xs text-stone-400 font-medieval mb-3 bg-stone-950/40 p-3 rounded border border-stone-800">
-                Cartas de magia elemental asignadas a este héroe por Mentor. Cada conjuro puede ser lanzado una vez por misión.
-              </div>
-
-              <div className="grid md:grid-cols-3 gap-4">
+            <div className="space-y-2.5">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {currentHero.spells.map((spell) => (
                   <div
                     key={spell.id}
-                    className={`p-4 rounded-lg border-2 transition ${
+                    className={`p-3 rounded-lg border-2 transition ${
                       spell.isUsed
                         ? 'bg-stone-950/30 border-stone-800 opacity-40'
                         : 'bg-stone-950/80 border-amber-800/60 shadow-md'
                     }`}
                   >
                     <div className="flex items-center gap-3 mb-2">
-                      <span className="text-3xl p-1 bg-stone-800 rounded border border-stone-700">{spell.icon}</span>
+                      <span className="text-2xl p-1 bg-stone-800 rounded border border-stone-700">{spell.icon}</span>
                       <div>
                         <h4 className="font-pixel text-xs text-amber-300">{spell.name}</h4>
                         <span className="text-[10px] text-blue-400 font-pixel uppercase">
-                          Elemento: {spell.element}
+                          {spell.element}
                         </span>
                       </div>
                     </div>
-                    <p className="text-xs text-stone-300 mt-2">{spell.description}</p>
+                    <p className="text-[11px] text-stone-300 leading-snug mt-1.5">{spell.description}</p>
                     <div className="mt-3 pt-2 border-t border-stone-800 text-[10px] font-pixel">
                       {spell.isUsed ? (
                         <span className="text-stone-500">AGOTADO EN ESTA MISIÓN</span>
@@ -540,15 +493,12 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="bg-stone-950 p-4 border-t border-stone-800 flex justify-between items-center">
-          <div className="text-xs text-stone-400 font-medieval">
-            * Las habilidades y armas se guardan automáticamente para tus héroes.
-          </div>
+        <div className="bg-stone-950 px-3 py-2.5 border-t border-stone-800 flex justify-end">
           <button
             onClick={onClose}
-            className="px-6 py-2 bg-amber-600 hover:bg-amber-500 text-stone-950 font-pixel text-xs rounded transition border-2 border-amber-400 font-bold"
+            className="px-5 h-11 bg-amber-600 hover:bg-amber-500 text-stone-950 font-pixel text-xs rounded-lg transition border-2 border-amber-400 font-bold cursor-pointer"
           >
-            GUARDAR Y SALIR
+            SALIR
           </button>
         </div>
       </div>

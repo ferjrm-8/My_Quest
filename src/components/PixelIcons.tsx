@@ -72,9 +72,9 @@ export const HeroPortrait: React.FC<{ heroClass: string; size?: number; classNam
           <span style={{ fontSize: size * 0.55 }} role="img" aria-label="Bárbaro">
             ⚔️
           </span>
-          <span className="absolute bottom-0 right-0 text-[10px] bg-red-900/90 text-amber-200 px-1 font-pixel uppercase font-bold">
+          {size >= 36 && (<span className="absolute bottom-0 right-0 text-[10px] bg-red-900/90 text-amber-200 px-1 font-pixel uppercase font-bold">
             BAR
-          </span>
+          </span>)}
         </div>
       );
     case 'dwarf':
@@ -86,9 +86,9 @@ export const HeroPortrait: React.FC<{ heroClass: string; size?: number; classNam
           <span style={{ fontSize: size * 0.55 }} role="img" aria-label="Enano">
             🪓
           </span>
-          <span className="absolute bottom-0 right-0 text-[10px] bg-amber-950/90 text-yellow-300 px-1 font-pixel uppercase font-bold">
+          {size >= 36 && (<span className="absolute bottom-0 right-0 text-[10px] bg-amber-950/90 text-yellow-300 px-1 font-pixel uppercase font-bold">
             ENA
-          </span>
+          </span>)}
         </div>
       );
     case 'elf':
@@ -100,9 +100,9 @@ export const HeroPortrait: React.FC<{ heroClass: string; size?: number; classNam
           <span style={{ fontSize: size * 0.55 }} role="img" aria-label="Elfo">
             🏹
           </span>
-          <span className="absolute bottom-0 right-0 text-[10px] bg-emerald-950/90 text-emerald-200 px-1 font-pixel uppercase font-bold">
+          {size >= 36 && (<span className="absolute bottom-0 right-0 text-[10px] bg-emerald-950/90 text-emerald-200 px-1 font-pixel uppercase font-bold">
             ELF
-          </span>
+          </span>)}
         </div>
       );
     case 'wizard':
@@ -114,9 +114,9 @@ export const HeroPortrait: React.FC<{ heroClass: string; size?: number; classNam
           <span style={{ fontSize: size * 0.55 }} role="img" aria-label="Mago">
             🔮
           </span>
-          <span className="absolute bottom-0 right-0 text-[10px] bg-indigo-950/90 text-blue-200 px-1 font-pixel uppercase font-bold">
+          {size >= 36 && (<span className="absolute bottom-0 right-0 text-[10px] bg-indigo-950/90 text-blue-200 px-1 font-pixel uppercase font-bold">
             MAG
-          </span>
+          </span>)}
         </div>
       );
     default:

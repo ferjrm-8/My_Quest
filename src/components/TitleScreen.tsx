@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { Play, BookOpen, Scroll, Award, Users, Bot, User, Volume2, VolumeX, Music, Shield, Sparkles, Compass } from 'lucide-react';
+import {
+  Play, BookOpen, Scroll, Award, Users, Bot, User, Volume2, VolumeX, Music,
+  Sparkles, Compass, Save, Trash2, Target, Heart, Brain, Swords, Shield,
+} from 'lucide-react';
 import { Hero, HeroClass, Quest } from '../types/heroquest';
 import { HeroPortrait } from './PixelIcons';
 import { audio } from '../utils/audio';
@@ -20,9 +23,18 @@ interface TitleScreenProps {
   currentFloor?: number;
   hasSavedGame?: boolean;
   savedQuestTitle?: string;
+  /** Optional extra info for the saved-game card; falls back to savedQuestTitle/currentFloor. */
+  savedMeta?: { modeLabel?: string; floor?: number; savedAt?: string };
   onContinueSaved?: () => void;
   onDeleteSave?: () => void;
 }
+
+const formatSavedAt = (savedAt?: string): string | null => {
+  if (!savedAt) return null;
+  const date = new Date(savedAt);
+  if (Number.isNaN(date.getTime())) return savedAt;
+  return date.toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+};
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   heroes,
@@ -39,6 +51,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   currentFloor = 1,
   hasSavedGame = false,
   savedQuestTitle,
+  savedMeta,
   onContinueSaved,
   onDeleteSave,
 }) => {
@@ -48,6 +61,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [bgmActive, setBgmActive] = useState<boolean>(audio.getBgmState());
   const [soundMuted, setSoundMuted] = useState<boolean>(audio.isMuted());
   const [isRandomMode, setIsRandomMode] = useState<boolean>(true);
+  const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
 
   const handlePlayerCountChange = (count: number) => {
     audio.playLoot();
@@ -84,303 +98,287 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     }
   };
 
+  const savedFloor = savedMeta?.floor ?? currentFloor;
+  const savedWhen = formatSavedAt(savedMeta?.savedAt);
+  const iconBtn =
+    'h-11 min-w-11 px-2 bg-stone-900/90 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/70 rounded-lg text-[10px] font-pixel text-stone-200 hover:text-amber-300 flex items-center justify-center gap-1.5 transition cursor-pointer';
+
   return (
-    <div className="h-[100dvh] w-full hq-stonewall text-stone-100 flex flex-col p-3 sm:p-5 overflow-y-auto overflow-x-hidden select-none relative">
+    <div className="h-[100dvh] w-full hq-stonewall text-stone-100 flex flex-col px-2.5 py-2 sm:p-4 overflow-y-auto overflow-x-hidden select-none relative">
       {/* Torch sconces */}
-      <div className="pointer-events-none absolute top-16 left-3 hidden md:flex flex-col items-center z-0">
+      <div className="pointer-events-none absolute top-14 left-3 hidden md:flex flex-col items-center z-0">
         <div className="hq-torch-glow absolute -inset-10 rounded-full" />
         <div className="hq-flame relative" />
         <div className="w-1.5 h-8 bg-gradient-to-b from-[#6b4423] to-[#2a1a0e] border border-black/60" />
       </div>
-      <div className="pointer-events-none absolute top-16 right-3 hidden md:flex flex-col items-center z-0">
+      <div className="pointer-events-none absolute top-14 right-3 hidden md:flex flex-col items-center z-0">
         <div className="hq-torch-glow absolute -inset-10 rounded-full" />
         <div className="hq-flame relative" style={{ animationDelay: '0.35s' }} />
         <div className="w-1.5 h-8 bg-gradient-to-b from-[#6b4423] to-[#2a1a0e] border border-black/60" />
       </div>
-      {/* ══════════════════════════════════════════════════════════════════════════════
-          TOP HEADER: BRANDING, TITLE LOGO, QUICK ACTIONS & AUDIO CONTROLS
-          ══════════════════════════════════════════════════════════════════════════════ */}
-      <header className="flex flex-wrap items-center justify-between border-b border-amber-900/30 pb-3 gap-x-4 gap-y-2 shrink-0 w-full max-w-[1600px] mx-auto">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-full bg-[#2a1a0e] border-2 border-[#d9a441] flex items-center justify-center text-xl shadow-[0_0_18px_rgba(217,164,65,0.45)]">
+
+      {/* Header */}
+      <header className="flex items-center justify-between border-b border-amber-900/30 pb-2 gap-2 shrink-0 w-full max-w-[1400px] mx-auto relative z-10">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="hidden min-[480px]:flex w-9 h-9 shrink-0 rounded-full bg-[#2a1a0e] border-2 border-[#d9a441] flex items-center justify-center text-base shadow-[0_0_14px_rgba(217,164,65,0.45)]">
             ⚔️
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="hq-title text-xl sm:text-4xl leading-none whitespace-nowrap">
-                MY QUEST
-              </h1>
-              <span className="text-[9px] font-pixel bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
-                CRÓNICAS DE MORCAR
-              </span>
-            </div>
-            <p className="text-[11px] font-medieval text-stone-400 tracking-wide hidden sm:block">
-              Tablero, dados de combate y magia elemental — tributo a HeroQuest
-            </p>
-          </div>
+          <h1 className="hq-title text-lg sm:text-3xl leading-none whitespace-nowrap">MY QUEST</h1>
+          <span className="hidden sm:inline text-[8px] font-pixel bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider whitespace-nowrap">
+            Crónicas de Morcar
+          </span>
         </div>
 
-        {/* Action Controls Toolbar */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onOpenInstructions}
-            className="px-3 py-1.5 bg-stone-900/90 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/70 rounded-lg text-xs font-pixel text-stone-200 hover:text-amber-300 flex items-center gap-1.5 transition cursor-pointer shadow"
-            title="Ver Reglas del Juego"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button onClick={onOpenInstructions} className={iconBtn} title="Reglas">
+            <BookOpen className="w-4 h-4 text-amber-400" />
             <span className="hidden md:inline">REGLAS</span>
           </button>
-
-          <button
-            onClick={() => onOpenLore()}
-            className="px-3 py-1.5 bg-stone-900/90 hover:bg-stone-800 border border-stone-700 hover:border-amber-500/70 rounded-lg text-xs font-pixel text-stone-200 hover:text-amber-300 flex items-center gap-1.5 transition cursor-pointer shadow"
-            title="Lore e Historia de la Campaña"
-          >
-            <Scroll className="w-3.5 h-3.5 text-amber-400" />
+          <button onClick={() => onOpenLore()} className={iconBtn} title="Historia">
+            <Scroll className="w-4 h-4 text-amber-400" />
             <span className="hidden md:inline">HISTORIA</span>
           </button>
-
-          <button
-            onClick={onOpenSkills}
-            className="px-3 py-1.5 bg-stone-900/90 hover:bg-stone-800 border border-stone-700 hover:border-cyan-500/70 rounded-lg text-xs font-pixel text-stone-200 hover:text-cyan-300 flex items-center gap-1.5 transition cursor-pointer shadow"
-            title="Armería y Habilidades de Héroes"
-          >
-            <Award className="w-3.5 h-3.5 text-cyan-400" />
+          <button onClick={onOpenSkills} className={`${iconBtn} hover:border-cyan-500/70 hover:text-cyan-300`} title="Armería y habilidades">
+            <Award className="w-4 h-4 text-cyan-400" />
             <span className="hidden md:inline">ARMERÍA</span>
           </button>
-
-          <div className="h-5 w-[1px] bg-stone-800 mx-1 hidden sm:block" />
-
-          {/* Sound Mute */}
           <button
             onClick={handleToggleSound}
-            className={`p-1.5 rounded-lg border font-pixel text-xs flex items-center gap-1 transition cursor-pointer ${
-              soundMuted
-                ? 'bg-red-950/80 border-red-700 text-red-400'
-                : 'bg-stone-900/90 border-stone-700 text-stone-300 hover:text-amber-300'
-            }`}
-            title="Activar/Silenciar Efectos de Sonido"
+            className={`${iconBtn} ${soundMuted ? 'bg-red-950/80 border-red-700 text-red-400' : ''}`}
+            title={soundMuted ? 'Activar sonido' : 'Silenciar sonido'}
           >
             {soundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
-
-          {/* BGM Toggle */}
           <button
             onClick={handleToggleBgm}
-            className={`p-1.5 rounded-lg border font-pixel text-xs flex items-center gap-1 transition cursor-pointer ${
-              bgmActive
-                ? 'bg-amber-950/90 border-amber-500 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.3)] animate-pulse'
-                : 'bg-stone-900/90 border-stone-700 text-stone-400 hover:text-stone-200'
-            }`}
-            title="Música Retro 16-bits"
+            className={`${iconBtn} ${bgmActive ? 'bg-amber-950/90 border-amber-500 text-amber-300 animate-pulse' : ''}`}
+            title="Música"
           >
             <Music className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* ══════════════════════════════════════════════════════════════════════════════
-          MAIN CONTENT AREA (2 CONDENSED PANELS FITTING 16:9 VIEWPORT)
-          ══════════════════════════════════════════════════════════════════════════════ */}
-      <div className="grid grid-cols-1 min-[640px]:landscape:grid-cols-12 gap-3 sm:gap-4 my-2.5 landscape:my-auto items-start w-full max-w-[1600px] mx-auto">
-        {/* LEFT COLUMN: GAME MODE & QUEST SELECTION (5 Cols) */}
-        <div className="min-[640px]:landscape:col-span-5 hq-panel rounded-xl p-3 sm:p-4 flex flex-col min-h-0 relative z-10">
-          <div className="space-y-3 flex flex-col">
-            <div className="flex items-center justify-between border-b border-stone-800 pb-2">
-              <span className="font-pixel text-xs text-amber-300 font-bold flex items-center gap-2">
-                <Compass className="w-4 h-4 text-amber-400" /> MODO DE JUEGO & MISIÓN
-              </span>
-              <span className="text-[10px] text-stone-400 font-medieval">Elige tu reto</span>
+      <div className="w-full max-w-[1400px] mx-auto flex flex-col gap-2.5 my-2.5 landscape:my-auto relative z-10">
+        {/* Saved game: compact visual card */}
+        {hasSavedGame && onContinueSaved && (
+          <section className="hq-panel rounded-xl px-3 py-2.5 flex flex-col gap-2 border-emerald-700/60">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 shrink-0 rounded-lg bg-emerald-950 border border-emerald-500 flex items-center justify-center">
+                <Save className="w-5 h-5 text-emerald-300" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <span className="font-pixel text-[9px] text-emerald-300 font-bold block">PARTIDA GUARDADA</span>
+                <span className="font-pixel text-[11px] sm:text-xs text-amber-200 font-bold block truncate">
+                  {savedQuestTitle || 'Partida en curso'}
+                </span>
+              </div>
+              <button
+                onClick={onContinueSaved}
+                className="h-11 px-3.5 shrink-0 bg-emerald-800 hover:bg-emerald-700 text-emerald-50 border border-emerald-400 rounded-lg font-pixel text-[10px] font-bold cursor-pointer flex items-center gap-1.5 shadow"
+              >
+                <Play className="w-3.5 h-3.5 fill-emerald-50" /> CONTINUAR
+              </button>
             </div>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                {heroes.map((hero) => (
+                  <span key={hero.id} className={`flex items-center gap-1 ${hero.isDead ? 'opacity-40 grayscale' : ''}`} title={`${hero.name}: ${hero.bodyPoints}/${hero.maxBodyPoints} PV`}>
+                    <HeroPortrait heroClass={hero.heroClass} size={26} />
+                    <span className="text-[10px] font-pixel text-red-300 flex items-center gap-0.5">
+                      <Heart className="w-3 h-3 text-red-400" />
+                      {hero.isDead ? '💀' : hero.bodyPoints}
+                    </span>
+                  </span>
+                ))}
+                <span className="flex items-center gap-1.5 text-[10px] font-pixel text-stone-400">
+                  {savedMeta?.modeLabel && <span className="truncate max-w-[130px]">{savedMeta.modeLabel}</span>}
+                  {savedFloor > 1 && <span className="text-amber-300">Piso {savedFloor}</span>}
+                  {savedWhen && <span>{savedWhen}</span>}
+                </span>
+              </div>
+              {onDeleteSave &&
+                (confirmDelete ? (
+                  <div className="flex gap-1.5 shrink-0">
+                    <button
+                      onClick={() => {
+                        setConfirmDelete(false);
+                        onDeleteSave();
+                      }}
+                      className="h-11 px-2.5 bg-red-900 hover:bg-red-800 text-red-100 border border-red-500 rounded-lg font-pixel text-[9px] font-bold cursor-pointer"
+                    >
+                      SÍ, BORRAR
+                    </button>
+                    <button
+                      onClick={() => setConfirmDelete(false)}
+                      className="h-11 px-2.5 bg-stone-900 hover:bg-stone-800 text-stone-300 border border-stone-700 rounded-lg font-pixel text-[9px] cursor-pointer"
+                    >
+                      NO
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setConfirmDelete(true)}
+                    className="h-11 px-2.5 shrink-0 bg-stone-900/80 hover:bg-red-950 text-stone-400 hover:text-red-300 border border-stone-700 hover:border-red-700 rounded-lg font-pixel text-[9px] cursor-pointer flex items-center gap-1.5"
+                    title="Borrar partida guardada"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> BORRAR
+                  </button>
+                ))}
+            </div>
+          </section>
+        )}
 
-            {/* OPTION 1: Procedural Dynamic Dungeon */}
+        <div className="grid grid-cols-1 min-[640px]:landscape:grid-cols-12 gap-2.5 items-start">
+          {/* Mode & quest */}
+          <section className="min-[640px]:landscape:col-span-5 hq-panel rounded-xl p-2.5 sm:p-3 flex flex-col gap-2">
+            <span className="font-pixel text-[11px] text-amber-300 font-bold flex items-center gap-1.5">
+              <Compass className="w-4 h-4 text-amber-400" /> MODO
+            </span>
+
             <button
               onClick={() => {
                 audio.playSpell();
                 setIsRandomMode(true);
               }}
-              className={`w-full p-3 text-left rounded-lg border transition cursor-pointer relative overflow-hidden group ${
+              className={`w-full px-3 py-1.5 text-left rounded-lg border transition cursor-pointer ${
                 isRandomMode
                   ? 'bg-gradient-to-r from-purple-950/90 via-indigo-950/90 to-purple-950/90 border-yellow-400 ring-2 ring-yellow-400/40 shadow-xl'
                   : 'bg-stone-950/80 border-stone-800 hover:border-purple-800'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="font-pixel text-xs text-yellow-300 font-bold flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-yellow-400" /> MAZMORRA ALEATORIA
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-pixel text-[11px] sm:text-xs text-yellow-300 font-bold flex items-center gap-1.5 truncate">
+                  <Sparkles className="w-4 h-4 shrink-0 text-yellow-400" /> MAZMORRA ALEATORIA
                 </span>
-                <span className="text-[9px] font-pixel bg-amber-500 text-stone-950 px-1.5 py-0.5 rounded font-bold uppercase">
-                  100% DINÁMICA
+                <span className="text-[9px] font-pixel bg-amber-500 text-stone-950 px-1.5 py-0.5 rounded font-bold shrink-0">
+                  PISO {currentFloor}
                 </span>
-              </div>
-              <p className="text-xs text-purple-200 font-medieval italic mt-1 leading-snug">
-                Mapas procedurales infinitos • Piso actual: {currentFloor} • Jefe Supremo en cada piso
-              </p>
+              </span>
+              <span className="block text-[11px] text-purple-200 font-medieval mt-1 truncate">
+                Mapa nuevo cada vez · jefe y escalera
+              </span>
             </button>
 
-            {/* OPTION 2: Classic Preset Story Quests */}
-            <div className="flex flex-col">
-              <span className="text-[10px] font-pixel text-stone-400 uppercase tracking-wider block mb-1.5">
-                O Selecciona una Misión Clásica:
-              </span>
-
-              <div className="space-y-2 flex flex-col">
-                {quests.map((q) => {
-                  const isSelected = !isRandomMode && selectedQuest.id === q.id;
-                  return (
-                    <button
-                      key={q.id}
-                      onClick={() => {
-                        audio.playStep();
-                        setIsRandomMode(false);
-                        onSelectQuest(q);
-                      }}
-                      className={`w-full p-3 text-left rounded-lg border transition cursor-pointer ${
-                        isSelected
-                          ? 'bg-amber-950/80 border-amber-400 shadow-md ring-1 ring-amber-400/50'
-                          : 'bg-stone-950/70 border-stone-800/80 hover:border-stone-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-pixel text-xs text-amber-300 font-bold truncate">
-                          Misión {q.number}: {q.title}
-                        </span>
-                        <span className="text-xs text-amber-400 font-pixel font-bold shrink-0">
-                          {completedQuests.includes(q.id) ? '✓ COMPLETADA' : `+${q.rewardGold}🪙`}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-stone-400 font-medieval italic mt-0.5">
-                        {q.subtitle}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Quest Objectives Preview Box */}
-          <div className="bg-stone-950/90 p-2.5 rounded-lg border border-stone-800/80 text-xs mt-2">
-            <span className="font-pixel text-[10px] text-amber-400 font-bold block mb-1">
-              CONDICIONES DE VICTORIA:
-            </span>
-            <p className="text-stone-300 font-medieval italic text-[11px] leading-snug">
-              {isRandomMode
-                ? 'Derrota al Jefe Supremo y escapa por la escalera. Purgar toda la mazmorra da botín extra; huir antes es posible, sin recompensa.'
-                : selectedQuest.objective}
-            </p>
-            {hasSavedGame && onContinueSaved && (
-              <div className="flex gap-2 mt-2">
-                <button
-                  onClick={onContinueSaved}
-                  className="flex-1 py-2 bg-emerald-900 hover:bg-emerald-800 text-emerald-100 border border-emerald-500 rounded font-pixel text-[10px] font-bold cursor-pointer"
-                >
-                  ▶ CONTINUAR{savedQuestTitle ? `: ${savedQuestTitle}` : ''}
-                </button>
-                {onDeleteSave && (
+            <span className="text-[9px] font-pixel text-stone-500 uppercase tracking-wider">Clásicas</span>
+            <div className="flex flex-col gap-1.5">
+              {quests.map((q) => {
+                const isSelected = !isRandomMode && selectedQuest.id === q.id;
+                const done = completedQuests.includes(q.id);
+                return (
                   <button
-                    onClick={onDeleteSave}
-                    className="px-3 py-2 bg-stone-900 hover:bg-red-950 text-stone-400 hover:text-red-300 border border-stone-700 rounded font-pixel text-[10px] cursor-pointer"
-                    title="Borrar partida guardada y empezar de cero"
+                    key={q.id}
+                    onClick={() => {
+                      audio.playStep();
+                      setIsRandomMode(false);
+                      onSelectQuest(q);
+                    }}
+                    className={`w-full px-3 py-2 text-left rounded-lg border transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-amber-950/80 border-amber-400 ring-1 ring-amber-400/50'
+                        : 'bg-stone-950/70 border-stone-800/80 hover:border-stone-700'
+                    }`}
                   >
-                    BORRAR
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-pixel text-[11px] text-amber-300 font-bold truncate">
+                        {q.number}. {q.title}
+                      </span>
+                      <span className={`text-[10px] font-pixel font-bold shrink-0 ${done ? 'text-emerald-400' : 'text-amber-400'}`}>
+                        {done ? '✓' : `+${q.rewardGold}🪙`}
+                      </span>
+                    </span>
+                    <span className="hidden min-[640px]:block text-[11px] text-stone-400 font-medieval truncate">{q.subtitle}</span>
                   </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+                );
+              })}
+            </div>
 
-        {/* RIGHT COLUMN: HERO SQUAD & PLAYER CONFIGURATION (7 Cols) */}
-        <div className="min-[640px]:landscape:col-span-7 hq-panel rounded-xl p-3 sm:p-4 flex flex-col min-h-0 relative z-10">
-          <div className="space-y-3 flex flex-col">
-            {/* Player Count Selection Row */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-stone-950/80 p-2.5 rounded-lg border border-stone-800">
-              <span className="font-pixel text-xs text-amber-300 font-bold flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-amber-400" /> JUGADORES:
+            <p className="flex items-start gap-1.5 text-[11px] text-stone-300 font-medieval leading-snug px-0.5">
+              <Target className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+              <span className="line-clamp-2">
+                {isRandomMode
+                  ? 'Derrota al jefe y escapa 🪜 · purgar todo = botín extra'
+                  : selectedQuest.objective}
               </span>
+            </p>
+          </section>
 
-              <div className="flex items-center gap-1.5">
+          {/* Heroes & players */}
+          <section className="min-[640px]:landscape:col-span-7 hq-panel rounded-xl p-2.5 sm:p-3 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-pixel text-[11px] text-amber-300 font-bold flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-amber-400" /> JUGADORES
+              </span>
+              <div className="flex items-center gap-1" role="group" aria-label="Número de jugadores">
                 {[1, 2, 3, 4].map((count) => (
                   <button
                     key={count}
                     onClick={() => handlePlayerCountChange(count)}
-                    className={`px-3 py-2 rounded font-pixel text-xs transition border cursor-pointer ${
+                    title={count === 1 ? '1 jugador (solo)' : `${count} jugadores (coop)`}
+                    className={`w-11 h-11 rounded-lg font-pixel text-xs transition border cursor-pointer ${
                       playerCount === count
-                        ? 'bg-amber-600 text-stone-950 border-amber-300 font-bold shadow-md scale-102 ring-1 ring-amber-400'
-                        : 'bg-stone-900 text-stone-300 border-stone-800 hover:border-stone-700'
+                        ? 'bg-amber-600 text-stone-950 border-amber-300 font-bold ring-1 ring-amber-400'
+                        : 'bg-stone-950 text-stone-300 border-stone-800 hover:border-stone-700'
                     }`}
                   >
-                    {count} {count === 1 ? 'Solo' : 'Coop'}
+                    {count}P
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* 4 Heroes Grid (2x2 Grid for Compactness) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 [@media(min-width:640px)_and_(orientation:portrait)]:grid-cols-2 [@media(min-width:1100px)]:grid-cols-2 gap-1.5">
               {heroes.map((hero) => (
                 <div
                   key={hero.id}
-                  className="bg-stone-950/90 p-3 rounded-lg border border-stone-800/90 flex flex-col justify-between gap-2 hover:border-amber-700/60 transition min-h-[104px]"
+                  className="bg-stone-950/90 px-2.5 py-1.5 rounded-lg border border-stone-800/90 flex items-center gap-2.5 hover:border-amber-700/60 transition"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <HeroPortrait heroClass={hero.heroClass} size={52} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-pixel text-xs text-amber-300 font-bold truncate">
-                          {hero.name}
-                        </span>
-                        <button
-                          onClick={() => onOpenLore(hero.heroClass)}
-                          className="text-[10px] font-pixel text-stone-400 hover:text-amber-300 underline cursor-pointer"
-                        >
-                          Lore
-                        </button>
-                      </div>
-                      <div className="flex items-center gap-2 text-[10px] font-pixel mt-0.5 text-stone-300">
-                        <span className="text-red-400 font-bold">❤️ {hero.bodyPoints} PV</span>
-                        <span className="text-blue-400 font-bold">🧠 {hero.mindPoints} PM</span>
-                        <span className="text-amber-300 font-bold">⚔️ {hero.attackDice}D</span>
-                        <span className="text-emerald-400 font-bold">🛡️ {hero.defendDice}D</span>
-                      </div>
+                  <HeroPortrait heroClass={hero.heroClass} size={38} />
+                  <div className="flex-1 min-w-0">
+                    <div className="font-pixel text-[11px] text-amber-300 font-bold truncate">{hero.name}</div>
+                    <div className="flex items-center gap-2 text-[10px] font-pixel mt-1 text-stone-300">
+                      <span className="flex items-center gap-0.5 text-red-400 font-bold" title="Puntos de cuerpo">
+                        <Heart className="w-3 h-3" />{hero.bodyPoints}
+                      </span>
+                      <span className="flex items-center gap-0.5 text-blue-400 font-bold" title="Puntos de mente">
+                        <Brain className="w-3 h-3" />{hero.mindPoints}
+                      </span>
+                      <span className="flex items-center gap-0.5 text-amber-300 font-bold" title="Dados de ataque">
+                        <Swords className="w-3 h-3" />{hero.attackDice}
+                      </span>
+                      <span className="flex items-center gap-0.5 text-emerald-400 font-bold" title="Dados de defensa">
+                        <Shield className="w-3 h-3" />{hero.defendDice}
+                      </span>
                     </div>
                   </div>
-
-                  {/* AI vs Player Toggle */}
+                  <button
+                    onClick={() => onOpenLore(hero.heroClass)}
+                    className="w-11 h-11 shrink-0 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800 hover:border-amber-600 text-stone-400 hover:text-amber-300 flex items-center justify-center cursor-pointer transition"
+                    title={`Historia de ${hero.name}`}
+                  >
+                    <Scroll className="w-4 h-4" />
+                  </button>
                   <button
                     onClick={() => handleToggleHeroAI(hero.id)}
-                    className={`w-full py-2 rounded font-pixel text-[11px] flex items-center justify-center gap-1.5 border transition cursor-pointer font-bold ${
+                    title={hero.isAI ? 'Lo lleva la IA. Toca para jugarlo tú' : 'Lo juegas tú. Toca para pasarlo a la IA'}
+                    className={`w-[74px] h-11 shrink-0 rounded-lg font-pixel text-[9px] flex items-center justify-center gap-1 border transition cursor-pointer font-bold ${
                       hero.isAI
                         ? 'bg-purple-950/80 border-purple-600 text-purple-200 hover:bg-purple-900/90'
                         : 'bg-emerald-950/80 border-emerald-600 text-emerald-200 hover:bg-emerald-900/90'
                     }`}
                   >
-                    {hero.isAI ? (
-                      <>
-                        <Bot className="w-3 h-3 text-purple-400" /> CONTROLADO POR IA
-                      </>
-                    ) : (
-                      <>
-                        <User className="w-3 h-3 text-emerald-400" /> JUGADOR HUMANO
-                      </>
-                    )}
+                    {hero.isAI ? <Bot className="w-3.5 h-3.5 text-purple-400" /> : <User className="w-3.5 h-3.5 text-emerald-400" />}
+                    {hero.isAI ? 'IA' : 'JUGADOR'}
                   </button>
                 </div>
               ))}
             </div>
-          </div>
+          </section>
         </div>
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════════════════════
-          BOTTOM FOOTER BAR: QUOTE & MAIN START GAME ACTION BUTTON
-          ══════════════════════════════════════════════════════════════════════════════ */}
-      <footer className="sticky bottom-0 z-20 flex flex-col sm:flex-row items-center justify-between border-t border-amber-900/30 pt-2.5 pb-1 gap-3 shrink-0 w-full max-w-[1600px] mx-auto bg-[#14100c]/90 backdrop-blur-sm">
-        <div className="text-xs text-stone-400 font-medieval italic hidden md:block">
-          «El peligro aguarda tras cada puerta de roble, pero la gloria del Imperio es eterna.» — Mentor
-        </div>
-
+      {/* Start */}
+      <footer className="sticky bottom-0 z-20 border-t border-amber-900/30 pt-2 pb-1 shrink-0 w-full max-w-[1400px] mx-auto bg-[#14100c]/90 backdrop-blur-sm flex justify-center sm:justify-end">
         <button
           onClick={() => {
             audio.playFanfare();
@@ -390,10 +388,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onStartGame();
             }
           }}
-          className="w-full sm:w-auto px-8 py-3.5 hq-btn-blood font-cinzel tracking-widest text-sm sm:text-base rounded-lg font-bold transition transform hover:scale-[1.02] flex items-center justify-center gap-2.5 cursor-pointer shrink-0"
+          className="w-full sm:w-auto px-7 h-11 hq-btn-blood font-cinzel tracking-widest text-sm sm:text-base rounded-lg font-bold transition transform hover:scale-[1.02] flex items-center justify-center gap-2 cursor-pointer"
         >
-          <Play className="w-5 h-5 fill-stone-950" />
-          {isRandomMode ? '¡GENERAR Y ENTRAR A LA MAZMORRA!' : '¡DESCENDER A LA MAZMORRA!'}
+          <Play className="w-5 h-5 fill-[#ffe9d6]" />
+          {isRandomMode ? 'GENERAR Y ENTRAR' : 'DESCENDER A LA MAZMORRA'}
         </button>
       </footer>
     </div>

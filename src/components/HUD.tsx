@@ -23,8 +23,6 @@ import {
   Package,
   Users,
   ScrollText,
-  User,
-  Bot,
 } from 'lucide-react';
 import { Hero, Quest, GameLog, Door, Furniture } from '../types/heroquest';
 import { HeroPortrait } from './PixelIcons';
@@ -81,7 +79,6 @@ interface HUDProps {
 }
 
 export const HUD: React.FC<HUDProps> = ({
-  quest,
   heroes,
   activeHeroIndex,
   isMorcarTurn,
@@ -97,10 +94,7 @@ export const HUD: React.FC<HUDProps> = ({
   adjacentDoors,
   adjacentFurniture,
   logs,
-  isBossDefeated,
-  bossName,
   livingMonstersCount,
-  isDungeonCleared,
   areAllObjectivesComplete,
   unlockedActiveSkill,
   onUseActiveSkill,
@@ -120,9 +114,7 @@ export const HUD: React.FC<HUDProps> = ({
   onMorcarStep,
   onOpenSkills,
   onOpenInstructions,
-  onOpenLore,
   onReturnToTitle,
-  onGenerateRandomDungeon,
   onToggleHeroAI,
   onOpenPartyOverview,
   onOpenQuestBriefing,
@@ -133,6 +125,8 @@ export const HUD: React.FC<HUDProps> = ({
   const [soundMuted, setSoundMuted] = useState(audio.isMuted());
 
   const activeHero = heroes[activeHeroIndex] || heroes[0];
+  const recentLogs = logs.slice(-4);
+  const lastLog = logs[logs.length - 1];
 
   const handleToggleSound = () => {
     const isEnabled = audio.toggleMute();
@@ -145,464 +139,384 @@ export const HUD: React.FC<HUDProps> = ({
     setBgmActive(state);
   };
 
-  // Get most recent 4 logs as requested
-  const recentLogs = logs.slice(-4);
+  const drawerBtn =
+    'h-11 px-1 bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-amber-300 border border-stone-800 rounded-lg flex items-center justify-center gap-1 transition cursor-pointer font-bold font-pixel text-[9px]';
+  // Big touch targets: icon over short label.
+  const actionBtn =
+    'min-h-[52px] px-1 py-1.5 rounded-lg font-pixel text-[9px] flex flex-col items-center justify-center gap-1 border transition font-bold leading-none';
+  const actionOff = 'bg-stone-950 text-stone-600 border-stone-800 cursor-not-allowed';
+  const actionIdle = 'bg-stone-950 hover:bg-stone-800 text-stone-300 border-stone-700 cursor-pointer';
+
+  const buffs: string[] = [];
+  if (activeHero.attackBonusNextAttack) buffs.push(`🦁 +${activeHero.attackBonusNextAttack} ATQ`);
+  if (activeHero.defenseBonusUntilWounded) buffs.push(`🪨 +${activeHero.defenseBonusUntilWounded} DEF`);
+  if (activeHero.veilOfMist) buffs.push('🌫️ VELO');
+  if (activeHero.passThroughRock) buffs.push('🪨 MUROS');
+  if ((activeHero.moveMultiplierNextRoll || 1) > 1) buffs.push('💨 VIENTO');
 
   return (
     <aside className="hq-hud hq-panel border-t-2 landscape:border-t-0 landscape:border-l-2 z-20">
-      {/* 1. TOP DOCKED BAR: Navigation, Modals & Quick Menu */}
-      <div className="hq-hud-top p-3 bg-stone-950 border-b border-stone-800/80 flex flex-col gap-2 shrink-0">
-        <div className="flex items-center justify-between gap-1">
+      {/* Header: menu · round · objective (one line) · audio / modal shortcuts */}
+      <div className="hq-hud-top px-2.5 py-2 bg-stone-950 border-b border-stone-800/80 flex flex-col gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5">
           <button
             onClick={onReturnToTitle}
-            className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-amber-300 font-pixel text-[10px] rounded border border-stone-800 transition cursor-pointer"
-            title="Volver a la Pantalla de Inicio"
+            className="w-11 h-11 bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-amber-300 font-pixel text-sm rounded-lg border border-stone-800 transition cursor-pointer shrink-0"
+            title="Volver al menú"
+            aria-label="Volver al menú"
           >
-            ← MENÚ
+            ←
           </button>
-
-          <div className="flex items-center gap-1.5">
-            <span className="font-pixel text-[10px] text-amber-400 font-bold">R{roundNumber}</span>
-            <span className="text-stone-600">|</span>
-            <span className={`text-[9px] font-pixel px-1.5 py-0.5 rounded border font-bold ${
+          <span className="font-pixel text-[10px] text-amber-400 font-bold shrink-0" title="Ronda">
+            R{roundNumber}
+          </span>
+          <span
+            className="flex-1 min-w-0 flex items-center gap-1 text-[11px] font-medieval text-amber-200 truncate"
+            title={objectiveLabel}
+          >
+            <Scroll className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">{objectiveLabel || 'Explora la mazmorra'}</span>
+          </span>
+          <span className="text-[10px] font-pixel text-stone-400 shrink-0" title="Monstruos vivos">
+            👹{livingMonstersCount}
+          </span>
+          <span
+            className={`text-[9px] font-pixel px-1.5 py-1 rounded border font-bold shrink-0 ${
               areAllObjectivesComplete
                 ? 'bg-yellow-500 text-stone-950 border-yellow-300 animate-pulse'
                 : 'bg-stone-900 text-stone-400 border-stone-800'
-            }`}>
-              {areAllObjectivesComplete ? '✨ SALIDA LIBRE' : '🪜 HUIR POSIBLE'}
-            </span>
-          </div>
-
-          {/* Sound & Music Controls */}
-          <div className="flex items-center gap-1">
-            <button
-              onClick={handleToggleSound}
-              className={`p-1.5 rounded border text-xs transition cursor-pointer ${
-                soundMuted
-                  ? 'bg-red-950 border-red-700 text-red-400'
-                  : 'bg-stone-900 border-stone-700 text-stone-300 hover:text-amber-400'
-              }`}
-              title={soundMuted ? 'Activar Efectos SFX' : 'Silenciar SFX'}
-            >
-              {soundMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              onClick={handleToggleBgm}
-              className={`p-1.5 rounded border text-xs transition cursor-pointer ${
-                bgmActive
-                  ? 'bg-amber-950 border-amber-600 text-amber-300 animate-pulse'
-                  : 'bg-stone-900 border-stone-700 text-stone-400 hover:text-amber-400'
-              }`}
-              title={bgmActive ? 'Música Mazmorra Activa' : 'Activar Música BGM'}
-            >
-              <Music className="w-3.5 h-3.5" />
-            </button>
-          </div>
+            }`}
+            title={areAllObjectivesComplete ? 'Objetivos completos: escapa por la escalera' : 'Puedes huir por la escalera, sin recompensa'}
+          >
+            {areAllObjectivesComplete ? '✨🪜' : '🪜'}
+          </span>
+          <button
+            onClick={handleToggleSound}
+            className={`w-11 h-11 rounded-lg border flex items-center justify-center transition cursor-pointer shrink-0 ${
+              soundMuted ? 'bg-red-950 border-red-700 text-red-400' : 'bg-stone-900 border-stone-800 text-stone-300 hover:text-amber-400'
+            }`}
+            title={soundMuted ? 'Activar sonido' : 'Silenciar sonido'}
+          >
+            {soundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={handleToggleBgm}
+            className={`w-11 h-11 rounded-lg border flex items-center justify-center transition cursor-pointer shrink-0 ${
+              bgmActive ? 'bg-amber-950 border-amber-600 text-amber-300 animate-pulse' : 'bg-stone-900 border-stone-800 text-stone-400 hover:text-amber-400'
+            }`}
+            title="Música"
+          >
+            <Music className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* Modal Access Drawer Buttons */}
-        <div className="grid grid-cols-4 gap-1 pt-1 border-t border-stone-800/80 text-[9px] font-pixel">
-          <button
-            onClick={onOpenPartyOverview}
-            className="py-1 px-1.5 bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-amber-300 border border-stone-800 rounded flex items-center justify-center gap-1 transition cursor-pointer font-bold"
-            title="Ver estado de todos los héroes"
-          >
-            <Users className="w-3 h-3 text-cyan-400" />
-            <span>GRUPO</span>
+        <div className="grid grid-cols-4 gap-1.5">
+          <button onClick={onOpenPartyOverview} className={drawerBtn} title="Grupo">
+            <Users className="w-3.5 h-3.5 text-cyan-400" /> GRUPO
           </button>
-
-          <button
-            onClick={onOpenQuestBriefing}
-            className="py-1 px-1.5 bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-amber-300 border border-stone-800 rounded flex items-center justify-center gap-1 transition cursor-pointer font-bold"
-            title="Ver objetivos y progreso de la misión"
-          >
-            <Scroll className="w-3 h-3 text-amber-400" />
-            <span>MISIÓN</span>
+          <button onClick={onOpenQuestBriefing} className={drawerBtn} title="Misión y objetivos">
+            <Scroll className="w-3.5 h-3.5 text-amber-400" /> MISIÓN
           </button>
-
-          <button
-            onClick={onOpenSkills}
-            className="py-1 px-1.5 bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-yellow-300 border border-stone-800 rounded flex items-center justify-center gap-1 transition cursor-pointer font-bold"
-            title="Árbol de Habilidades y Armería"
-          >
-            <Award className="w-3 h-3 text-yellow-400" />
-            <span>MEJORAS</span>
+          <button onClick={onOpenSkills} className={`${drawerBtn} hover:text-yellow-300`} title="Mejoras y armería">
+            <Award className="w-3.5 h-3.5 text-yellow-400" /> MEJORAS
           </button>
-
-          <button
-            onClick={onOpenInstructions}
-            className="py-1 px-1.5 bg-stone-900 hover:bg-stone-800 text-stone-300 hover:text-amber-300 border border-stone-800 rounded flex items-center justify-center gap-1 transition cursor-pointer font-bold"
-            title="Reglas del juego"
-          >
-            <BookOpen className="w-3 h-3 text-stone-400" />
-            <span>REGLAS</span>
+          <button onClick={onOpenInstructions} className={drawerBtn} title="Reglas">
+            <BookOpen className="w-3.5 h-3.5 text-stone-400" /> REGLAS
           </button>
         </div>
       </div>
 
-      {objectiveLabel && (
-        <div className="px-3 py-2 bg-[#171208] border-b border-amber-900/50 text-[11px] font-medieval text-amber-200 flex items-center gap-2 shrink-0">
-          <Scroll className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span className="leading-tight">{objectiveLabel}</span>
-          <span className="ml-auto text-[10px] font-pixel text-stone-400 shrink-0">
-            👹 {livingMonstersCount}
-          </span>
-        </div>
-      )}
-
-      {/* 2. MAIN ACTIVE CONTROL BODY */}
-      <div className="hq-hud-body p-3.5 space-y-3 flex-1 min-h-0 overflow-y-auto">
+      {/* Body */}
+      <div className="hq-hud-body px-2.5 py-2 space-y-2 flex-1 min-h-0 overflow-y-auto">
         {isMorcarTurn ? (
-          /* MORCAR'S TURN BANNER */
-          <div className="bg-purple-950/80 border-2 border-purple-600 p-4 rounded-xl shadow-xl flex flex-col items-center justify-center text-center space-y-3 animate-pulse">
-            <span className="text-4xl">💀</span>
-            <div>
-              <h3 className="font-pixel text-sm text-purple-200 font-bold">TURNO DE MORCAR</h3>
-              <p className="text-xs text-purple-300/80 font-medieval mt-1">
-                Las criaturas de las sombras acechan, avanzan y atacan a los héroes.
-              </p>
+          <div className="bg-purple-950/80 border-2 border-purple-600 px-3 py-2.5 rounded-xl flex items-center gap-3">
+            <span className="text-3xl shrink-0">💀</span>
+            <div className="flex-1 min-w-0">
+              <h3 className="font-pixel text-xs text-purple-200 font-bold truncate">TURNO DE MORCAR</h3>
+              <p className="text-[11px] text-purple-300/80 font-medieval truncate">Los monstruos se mueven y atacan.</p>
             </div>
             <button
               onClick={onMorcarStep}
               disabled={isCombatActive}
-              className={`w-full py-3 px-4 bg-gradient-to-r from-purple-800 to-purple-600 hover:from-purple-700 hover:to-purple-500 text-white font-pixel text-xs rounded-lg border-2 border-purple-400 shadow-xl transition font-bold flex items-center justify-center gap-2 ${
+              className={`h-11 px-3 shrink-0 bg-gradient-to-r from-purple-800 to-purple-600 hover:from-purple-700 hover:to-purple-500 text-white font-pixel text-[10px] rounded-lg border-2 border-purple-400 font-bold flex items-center gap-1 ${
                 isCombatActive ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
               }`}
             >
-              <span>{isCombatActive ? 'RESOLVIENDO COMBATE...' : 'EJECUTAR TURNO DE MORCAR'}</span>
+              {isCombatActive ? 'COMBATE…' : 'JUGAR'}
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         ) : (
-          /* ACTIVE HERO'S TURN CARD & ACTIONS */
-          <div className="space-y-3">
-            {/* Active Hero Profile Card */}
-            <div className="hq-hero-card bg-stone-950 p-3 rounded-xl border-2 border-amber-500/80 shadow-lg relative overflow-hidden">
-              <div className="flex items-center gap-3">
-                <HeroPortrait heroClass={activeHero.heroClass} size={44} />
+          <>
+            {/* Active hero: one compact card */}
+            <div className="hq-hero-card bg-stone-950 px-2.5 py-2 rounded-xl border-2 border-amber-500/80 shadow-lg">
+              <div className="flex items-center gap-2.5">
+                <HeroPortrait heroClass={activeHero.heroClass} size={42} />
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <span className="font-pixel text-xs text-stone-100 font-bold truncate">
-                      {activeHero.name}
-                    </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-pixel text-[11px] text-stone-100 font-bold truncate">{activeHero.name}</span>
                     {onToggleHeroAI && (
                       <button
                         onClick={() => onToggleHeroAI(activeHero.id)}
-                        className={`text-[8px] font-pixel px-1.5 py-0.5 rounded border transition cursor-pointer font-bold ${
+                        className={`h-8 px-1.5 shrink-0 text-[8px] font-pixel rounded border transition cursor-pointer font-bold ${
                           activeHero.isAI
                             ? 'bg-purple-950 border-purple-500 text-purple-300 hover:bg-purple-900'
                             : 'bg-emerald-950 border-emerald-500 text-emerald-300 hover:bg-emerald-900'
                         }`}
-                        title={activeHero.isAI ? 'Modo IA activo. Clic para controlar MANUAL' : 'Modo MANUAL activo. Clic para pasar a IA'}
+                        title={activeHero.isAI ? 'Lo lleva la IA. Toca para jugarlo tú' : 'Lo juegas tú. Toca para pasarlo a la IA'}
                       >
-                        {activeHero.isAI ? '🤖 IA' : '👤 MANUAL'}
+                        {activeHero.isAI ? '🤖 IA' : '👤 TÚ'}
                       </button>
                     )}
                   </div>
-                  <div className="hq-hero-title text-[11px] text-stone-400 font-medieval truncate">{activeHero.title}</div>
-                </div>
-              </div>
-
-              {/* Health and Mind bars */}
-              <div className="mt-2.5 space-y-1.5 pt-2 border-t border-stone-800/80">
-                <div className="flex items-center justify-between text-[10px] font-pixel">
-                  <span className="flex items-center gap-1 text-red-400">
-                    <Heart className="w-3 h-3" /> CUERPO (PV):
-                  </span>
-                  <span className="text-red-300 font-bold">
-                    {activeHero.bodyPoints}/{activeHero.maxBodyPoints}
-                  </span>
-                </div>
-                <div className="w-full bg-stone-900 h-2 rounded-full overflow-hidden border border-red-950">
-                  <div
-                    className="bg-red-500 h-full rounded-full transition-all"
-                    style={{ width: `${Math.max(0, (activeHero.bodyPoints / activeHero.maxBodyPoints) * 100)}%` }}
-                  />
-                </div>
-
-                <div className="hq-hero-mind flex items-center justify-between text-[10px] font-pixel pt-1">
-                  <span className="flex items-center gap-1 text-blue-400">
-                    <Brain className="w-3 h-3" /> MENTE:
-                  </span>
-                  <span className="text-blue-300 font-bold">
-                    {activeHero.mindPoints}/{activeHero.maxMindPoints}
-                  </span>
-                </div>
-              </div>
-
-              {(activeHero.attackBonusNextAttack || activeHero.defenseBonusUntilWounded || activeHero.veilOfMist || activeHero.passThroughRock || (activeHero.moveMultiplierNextRoll || 1) > 1) ? (
-                <div className="mt-2 flex flex-wrap gap-1 text-[9px] font-pixel">
-                  {activeHero.attackBonusNextAttack ? <span className="px-1.5 py-0.5 rounded bg-red-950 border border-red-700 text-red-300">🦁 +{activeHero.attackBonusNextAttack} ATQ</span> : null}
-                  {activeHero.defenseBonusUntilWounded ? <span className="px-1.5 py-0.5 rounded bg-stone-800 border border-stone-500 text-stone-200">🪨 +{activeHero.defenseBonusUntilWounded} DEF</span> : null}
-                  {activeHero.veilOfMist ? <span className="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-700 text-cyan-300">🌫️ VELO</span> : null}
-                  {activeHero.passThroughRock ? <span className="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-700 text-amber-300">🪨 ATRAVIESA MUROS</span> : null}
-                  {(activeHero.moveMultiplierNextRoll || 1) > 1 ? <span className="px-1.5 py-0.5 rounded bg-sky-950 border border-sky-700 text-sky-300">💨 VIENTO VELOZ</span> : null}
-                </div>
-              ) : null}
-
-              {/* Combat Stats & Gold */}
-              <div className="hq-hero-stats mt-2 pt-2 border-t border-stone-800 flex items-center justify-between text-[10px] font-pixel text-stone-300">
-                <span className="flex items-center gap-1">
-                  <Swords className="w-3 h-3 text-red-400" /> {activeHero.attackDice} Ataque
-                </span>
-                <span className="flex items-center gap-1">
-                  <Shield className="w-3 h-3 text-blue-400" /> {activeHero.defendDice} Defensa
-                </span>
-                <span className="text-amber-400 font-bold">{activeHero.gold} 🪙</span>
-                <span className="text-cyan-400 font-bold">{activeHero.skillPoints} 💎 PH</span>
-              </div>
-            </div>
-
-            {/* MOVEMENT CONSOLE */}
-            <div className="bg-stone-950 p-3 rounded-xl border border-stone-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <button
-                  onClick={onRollMovement}
-                  disabled={hasRolledMovement || activeHero.isDead}
-                  className={`flex-1 py-2 px-3 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 border transition font-bold ${
-                    hasRolledMovement || activeHero.isDead
-                      ? 'bg-stone-900 text-stone-500 border-stone-800 cursor-not-allowed'
-                      : 'bg-emerald-950 hover:bg-emerald-900 text-emerald-200 border-emerald-600 shadow cursor-pointer animate-pulse'
-                  }`}
-                >
-                  <Footprints className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{hasRolledMovement ? 'DADOS LANZADOS' : 'LANZAR 2d6 MOVIMIENTO'}</span>
-                </button>
-
-                {movementRemaining > 0 && (
-                  <div className="ml-2 px-2.5 py-1.5 bg-emerald-950/80 border border-emerald-500 rounded-lg text-emerald-300 font-pixel text-xs font-bold animate-pulse">
-                    {movementRemaining} PASOS
-                  </div>
-                )}
-              </div>
-
-              {/* Directional Pad when Movement is Available */}
-              {movementRemaining > 0 && onDirectionalMove && (
-                <div className="flex items-center justify-between pt-1 border-t border-stone-800/80">
-                  <span className="text-[10px] font-medieval text-emerald-400 italic">
-                    Usa WASD o el crucero:
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => onDirectionalMove('left')}
-                      className="p-2.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
-                      title="Izquierda (A)"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                    </button>
-                    <div className="flex flex-col gap-1">
-                      <button
-                        onClick={() => onDirectionalMove('up')}
-                        className="p-2.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
-                        title="Arriba (W)"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => onDirectionalMove('down')}
-                        className="p-2.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
-                        title="Abajo (S)"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    <Heart className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                    <div className="flex-1 bg-stone-900 h-2.5 rounded-full overflow-hidden border border-red-950">
+                      <div
+                        className="bg-red-500 h-full rounded-full transition-all"
+                        style={{ width: `${Math.max(0, (activeHero.bodyPoints / activeHero.maxBodyPoints) * 100)}%` }}
+                      />
                     </div>
-                    <button
-                      onClick={() => onDirectionalMove('right')}
-                      className="p-2.5 bg-stone-800 hover:bg-emerald-800 text-white rounded border border-stone-700 cursor-pointer"
-                      title="Derecha (D)"
-                    >
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <span className="text-[10px] font-pixel text-red-300 font-bold shrink-0">
+                      {activeHero.bodyPoints}/{activeHero.maxBodyPoints}
+                    </span>
                   </div>
+                </div>
+                <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] font-pixel shrink-0" title="Mente · ataque · defensa · oro · PH">
+                  <span className="flex items-center gap-0.5 text-blue-400 font-bold">
+                    <Brain className="w-3 h-3" />{activeHero.mindPoints}/{activeHero.maxMindPoints}
+                  </span>
+                  <span className="flex items-center gap-0.5 text-red-300 font-bold">
+                    <Swords className="w-3 h-3" />{activeHero.attackDice}
+                  </span>
+                  <span className="flex items-center gap-0.5 text-emerald-400 font-bold">
+                    <Shield className="w-3 h-3" />{activeHero.defendDice}
+                  </span>
+                  <span className="text-amber-400 font-bold">🪙{activeHero.gold}</span>
+                  <span className="text-cyan-400 font-bold col-span-2">💎 {activeHero.skillPoints} PH</span>
+                </div>
+              </div>
+              {buffs.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1 text-[9px] font-pixel">
+                  {buffs.map((buff) => (
+                    <span key={buff} className="px-1.5 py-0.5 rounded bg-stone-800 border border-stone-600 text-stone-200">
+                      {buff}
+                    </span>
+                  ))}
                 </div>
               )}
             </div>
 
-            {/* ACTIONS CONSOLE */}
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-pixel text-stone-400 font-bold px-1">
-                ACCIONES DEL ASALTO:
-              </div>
+            {/* Movement + actions: icon grid */}
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                onClick={onRollMovement}
+                disabled={hasRolledMovement || activeHero.isDead}
+                className={`${actionBtn} col-span-2 ${
+                  hasRolledMovement || activeHero.isDead
+                    ? movementRemaining > 0
+                      ? 'bg-emerald-950 text-emerald-200 border-emerald-500'
+                      : actionOff
+                    : 'bg-emerald-950 hover:bg-emerald-900 text-emerald-200 border-emerald-600 shadow cursor-pointer animate-pulse'
+                }`}
+                title={hasRolledMovement ? 'Movimiento ya lanzado' : 'Lanzar 2d6 de movimiento'}
+              >
+                <Footprints className="w-5 h-5 text-emerald-400" />
+                <span>{movementRemaining > 0 ? `👣 ${movementRemaining} PASOS` : hasRolledMovement ? 'SIN PASOS' : 'MOVER 2d6'}</span>
+              </button>
 
-              <div className="grid grid-cols-2 gap-2">
-                {/* 1. Attack Button */}
-                <button
-                  onClick={onInitiateAttack}
-                  disabled={activeHero.isDead}
-                  title={
-                    hasActed
-                      ? 'Acción ya usada este turno. En HeroQuest es 1 acción por ronda.'
-                      : !canAttack
-                      ? activeHero.heroClass === 'wizard'
-                        ? 'Daga cuerpo a cuerpo (1 casilla). ¡Para atacar a distancia usa HECHIZO!'
-                        : 'No hay enemigos a 1 casilla (muévete hasta quedar pegado al monstruo para golpearlo).'
-                      : '¡Atacar a un monstruo adyacente!'
-                  }
-                  className={`py-2 px-2.5 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 border transition cursor-pointer font-bold ${
-                    activeHero.isDead
-                      ? 'bg-stone-950 text-stone-600 border-stone-800 cursor-not-allowed'
-                      : hasActed
-                      ? 'bg-stone-950 text-stone-500 border-stone-800'
-                      : canAttack
-                      ? 'bg-red-900 hover:bg-red-800 text-red-100 border-red-500 shadow-lg animate-pulse ring-2 ring-red-500/50'
-                      : 'bg-stone-950 hover:bg-stone-800 text-stone-300 border-stone-700'
-                  }`}
-                >
-                  <Swords className="w-3.5 h-3.5 text-red-400" />
-                  <span>
-                    {hasActed
-                      ? 'ACCIÓN USADA'
-                      : canAttack
-                      ? '⚔️ ¡ATACAR!'
-                      : activeHero.heroClass === 'wizard'
-                      ? 'DAGA (1 CAS)'
-                      : 'ATACAR (1 CAS)'}
-                  </span>
-                </button>
+              <button
+                onClick={onInitiateAttack}
+                disabled={activeHero.isDead}
+                title={
+                  hasActed
+                    ? 'Acción ya usada este turno'
+                    : !canAttack
+                    ? activeHero.heroClass === 'wizard'
+                      ? 'Daga: solo a 1 casilla. A distancia, HECHIZO'
+                      : 'Sin enemigos a 1 casilla'
+                    : 'Atacar al monstruo adyacente'
+                }
+                className={`${actionBtn} ${
+                  activeHero.isDead || hasActed
+                    ? actionOff
+                    : canAttack
+                    ? 'bg-red-900 hover:bg-red-800 text-red-100 border-red-500 shadow-lg animate-pulse ring-2 ring-red-500/50 cursor-pointer'
+                    : actionIdle
+                }`}
+              >
+                <Swords className="w-5 h-5 text-red-400" />
+                <span>{hasActed ? 'USADA' : activeHero.heroClass === 'wizard' ? 'DAGA' : 'ATACAR'}</span>
+              </button>
 
-                {/* 2. Spell Button */}
-                <button
-                  onClick={onOpenSpellCast}
-                  disabled={hasActed || !canCastSpell || activeHero.isDead}
-                  className={`py-2 px-2.5 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 border transition font-bold ${
-                    hasActed || !canCastSpell || activeHero.isDead
-                      ? 'bg-stone-950 text-stone-600 border-stone-800 cursor-not-allowed'
-                      : 'bg-blue-950 hover:bg-blue-900 text-blue-200 border-blue-600 shadow cursor-pointer animate-pulse'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                  <span>
-                    {activeHero.heroClass === 'wizard' || activeHero.heroClass === 'elf'
-                      ? `HECHIZO (${activeHero.spells.filter((s) => !s.isUsed).length})`
-                      : 'HECHIZO'}
-                  </span>
-                </button>
+              <button
+                onClick={onOpenSpellCast}
+                disabled={hasActed || !canCastSpell || activeHero.isDead}
+                className={`${actionBtn} ${
+                  hasActed || !canCastSpell || activeHero.isDead
+                    ? actionOff
+                    : 'bg-blue-950 hover:bg-blue-900 text-blue-200 border-blue-600 shadow cursor-pointer animate-pulse'
+                }`}
+                title="Lanzar un hechizo"
+              >
+                <Sparkles className="w-5 h-5 text-blue-400" />
+                <span>
+                  HECHIZO
+                  {(activeHero.heroClass === 'wizard' || activeHero.heroClass === 'elf') &&
+                    ` (${activeHero.spells.filter((s) => !s.isUsed).length})`}
+                </span>
+              </button>
 
-                {/* 3. Search Treasure */}
-                <button
-                  onClick={onSearchTreasure}
-                  disabled={hasActed || !canSearchTreasure || activeHero.isDead}
-                  className={`py-2 px-2.5 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 border transition font-bold ${
-                    hasActed || !canSearchTreasure || activeHero.isDead
-                      ? 'bg-stone-950 text-stone-600 border-stone-800 cursor-not-allowed'
-                      : 'bg-amber-950 hover:bg-amber-900 text-amber-200 border-amber-600 shadow cursor-pointer'
-                  }`}
-                >
-                  <Coins className="w-3.5 h-3.5 text-amber-400" />
-                  <span>BUSCAR TESORO</span>
-                </button>
+              <button
+                onClick={onSearchTreasure}
+                disabled={hasActed || !canSearchTreasure || activeHero.isDead}
+                className={`${actionBtn} ${
+                  hasActed || !canSearchTreasure || activeHero.isDead
+                    ? actionOff
+                    : 'bg-amber-950 hover:bg-amber-900 text-amber-200 border-amber-600 shadow cursor-pointer'
+                }`}
+                title="Buscar tesoro en la sala"
+              >
+                <Coins className="w-5 h-5 text-amber-400" />
+                <span>TESORO</span>
+              </button>
 
-                {/* 4. Search Traps */}
-                <button
-                  onClick={onSearchTraps}
-                  disabled={hasActed || !canSearchTraps || activeHero.isDead}
-                  className={`py-2 px-2.5 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 border transition font-bold ${
-                    hasActed || !canSearchTraps || activeHero.isDead
-                      ? 'bg-stone-950 text-stone-600 border-stone-800 cursor-not-allowed'
-                      : 'bg-yellow-950 hover:bg-yellow-900 text-yellow-200 border-yellow-600 shadow cursor-pointer'
-                  }`}
-                >
-                  <AlertTriangle className="w-3.5 h-3.5 text-yellow-400" />
-                  <span>TRAMPAS</span>
-                </button>
+              <button
+                onClick={onSearchTraps}
+                disabled={hasActed || !canSearchTraps || activeHero.isDead}
+                className={`${actionBtn} ${
+                  hasActed || !canSearchTraps || activeHero.isDead
+                    ? actionOff
+                    : 'bg-yellow-950 hover:bg-yellow-900 text-yellow-200 border-yellow-600 shadow cursor-pointer'
+                }`}
+                title="Buscar trampas y puertas secretas"
+              >
+                <AlertTriangle className="w-5 h-5 text-yellow-400" />
+                <span>TRAMPAS</span>
+              </button>
 
-                {/* 5. Special Active Skill if Unlocked */}
-                {unlockedActiveSkill && onUseActiveSkill && (
-                  <button
-                    onClick={onUseActiveSkill}
-                    disabled={hasActed || activeHero.isDead || unlockedActiveSkill.usedThisQuest}
-                    className={`col-span-2 py-2 px-2.5 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-2 border-2 transition font-bold ${
-                      hasActed || activeHero.isDead || unlockedActiveSkill.usedThisQuest
-                        ? 'bg-stone-950 text-stone-600 border-stone-800 cursor-not-allowed'
-                        : 'bg-gradient-to-r from-purple-900 to-amber-900 text-yellow-200 border-yellow-400 shadow-lg cursor-pointer animate-pulse'
-                    }`}
-                  >
-                    <span>{unlockedActiveSkill.icon}</span>
-                    <span>{unlockedActiveSkill.name}{unlockedActiveSkill.usedThisQuest ? ' (USADA)' : ' (1/MISIÓN)'}</span>
-                  </button>
-                )}
-
-                {/* 6. Context Actions: Door / Chest / Disarm */}
-                {adjacentDoors.length > 0 && onOpenAdjacentDoor && (
-                  <button
-                    onClick={onOpenAdjacentDoor}
-                    className="col-span-2 py-2 px-2.5 bg-amber-900 hover:bg-amber-800 text-yellow-100 border border-yellow-500 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 shadow cursor-pointer font-bold animate-pulse"
-                  >
-                    <DoorOpen className="w-3.5 h-3.5 text-yellow-300" />
-                    <span>🚪 ABRIR PUERTA ADYACENTE</span>
-                  </button>
-                )}
-
-                {adjacentFurniture.length > 0 && onSearchAdjacentFurniture && (
-                  <button
-                    onClick={onSearchAdjacentFurniture}
-                    className="col-span-2 py-2 px-2.5 bg-yellow-900 hover:bg-yellow-800 text-yellow-100 border border-yellow-400 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 shadow cursor-pointer font-bold animate-pulse"
-                  >
-                    <Package className="w-3.5 h-3.5 text-yellow-300" />
-                    <span>📦 REGISTRAR COFRE / MUEBLE</span>
-                  </button>
-                )}
-
-                {canDisarmTrap && (
-                  <button
-                    onClick={onDisarmTrap}
-                    disabled={hasActed || activeHero.isDead}
-                    className="col-span-2 py-2 px-2.5 bg-teal-950 hover:bg-teal-900 text-teal-200 border border-teal-600 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 shadow cursor-pointer font-bold"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 text-teal-400" />
-                    <span>🛠️ DESARMAR TRAMPA</span>
-                  </button>
-                )}
-              </div>
-
-              {canEscape && onEscape && (
-                <button
-                  onClick={onEscape}
-                  className={`w-full py-2.5 px-3 rounded-lg font-pixel text-[11px] border-2 font-bold cursor-pointer shadow-lg ${
-                    areAllObjectivesComplete
-                      ? 'bg-gradient-to-r from-amber-600 to-yellow-500 text-stone-950 border-yellow-300 animate-pulse'
-                      : 'bg-stone-900 hover:bg-red-950 text-red-300 border-red-800'
-                  }`}
-                >
-                  {areAllObjectivesComplete ? '🪜 ESCAPAR CON LA VICTORIA' : '🏃 HUIR POR LA ESCALERA (SIN RECOMPENSA)'}
-                </button>
-              )}
-
-              {/* End Hero Turn Button */}
-              <div className="pt-2">
-                <button
-                  onClick={onEndTurn}
-                  disabled={activeHero.isDead}
-                  className="w-full py-2.5 px-3 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-stone-700 rounded-lg font-pixel text-xs flex items-center justify-center gap-2 shadow transition cursor-pointer font-bold"
-                >
-                  <span>PASAR TURNO</span>
-                  <ChevronRight className="w-4 h-4 text-amber-400" />
-                </button>
-              </div>
+              <button
+                onClick={onEndTurn}
+                disabled={activeHero.isDead}
+                className={`${actionBtn} col-span-2 flex-row gap-1.5 text-[10px] ${
+                  activeHero.isDead
+                    ? actionOff
+                    : 'bg-stone-800 hover:bg-stone-700 text-amber-300 border-stone-600 shadow cursor-pointer'
+                }`}
+                title="Terminar el turno de este héroe"
+              >
+                <span>PASAR TURNO</span>
+                <ChevronRight className="w-4 h-4 text-amber-400" />
+              </button>
             </div>
-          </div>
+
+            {/* Directional pad while steps remain (tap-to-move on the board also works) */}
+            {movementRemaining > 0 && onDirectionalMove && (
+              <div className="grid grid-cols-4 gap-1.5" aria-label="Mover paso a paso">
+                {(
+                  [
+                    ['left', ArrowLeft, 'Izquierda (A)'],
+                    ['up', ArrowUp, 'Arriba (W)'],
+                    ['down', ArrowDown, 'Abajo (S)'],
+                    ['right', ArrowRight, 'Derecha (D)'],
+                  ] as const
+                ).map(([dir, Icon, label]) => (
+                  <button
+                    key={dir}
+                    onClick={() => onDirectionalMove(dir)}
+                    className="h-11 bg-stone-800 hover:bg-emerald-800 text-white rounded-lg border border-stone-700 cursor-pointer flex items-center justify-center"
+                    title={label}
+                  >
+                    <Icon className="w-5 h-5" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Contextual actions */}
+            {unlockedActiveSkill && onUseActiveSkill && (
+              <button
+                onClick={onUseActiveSkill}
+                disabled={hasActed || activeHero.isDead || unlockedActiveSkill.usedThisQuest}
+                title={unlockedActiveSkill.description}
+                className={`w-full h-11 px-2 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-2 border-2 font-bold ${
+                  hasActed || activeHero.isDead || unlockedActiveSkill.usedThisQuest
+                    ? actionOff
+                    : 'bg-gradient-to-r from-purple-900 to-amber-900 text-yellow-200 border-yellow-400 shadow-lg cursor-pointer animate-pulse'
+                }`}
+              >
+                <span>{unlockedActiveSkill.icon}</span>
+                <span className="truncate">
+                  {unlockedActiveSkill.name}
+                  {unlockedActiveSkill.usedThisQuest ? ' (USADA)' : ' · 1/MISIÓN'}
+                </span>
+              </button>
+            )}
+
+            {adjacentDoors.length > 0 && onOpenAdjacentDoor && (
+              <button
+                onClick={onOpenAdjacentDoor}
+                className="w-full h-11 px-2 bg-amber-900 hover:bg-amber-800 text-yellow-100 border border-yellow-500 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 shadow cursor-pointer font-bold animate-pulse"
+              >
+                <DoorOpen className="w-4 h-4 text-yellow-300" /> ABRIR PUERTA
+              </button>
+            )}
+
+            {adjacentFurniture.length > 0 && onSearchAdjacentFurniture && (
+              <button
+                onClick={onSearchAdjacentFurniture}
+                className="w-full h-11 px-2 bg-yellow-900 hover:bg-yellow-800 text-yellow-100 border border-yellow-400 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 shadow cursor-pointer font-bold animate-pulse"
+              >
+                <Package className="w-4 h-4 text-yellow-300" /> REGISTRAR COFRE
+              </button>
+            )}
+
+            {canDisarmTrap && (
+              <button
+                onClick={onDisarmTrap}
+                disabled={hasActed || activeHero.isDead}
+                className="w-full h-11 px-2 bg-teal-950 hover:bg-teal-900 text-teal-200 border border-teal-600 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-1.5 shadow cursor-pointer font-bold disabled:opacity-50"
+              >
+                <AlertTriangle className="w-4 h-4 text-teal-400" /> DESARMAR TRAMPA
+              </button>
+            )}
+
+            {canEscape && onEscape && (
+              <button
+                onClick={onEscape}
+                className={`w-full h-11 px-2 rounded-lg font-pixel text-[10px] border-2 font-bold cursor-pointer shadow-lg ${
+                  areAllObjectivesComplete
+                    ? 'bg-gradient-to-r from-amber-600 to-yellow-500 text-stone-950 border-yellow-300 animate-pulse'
+                    : 'bg-stone-900 hover:bg-red-950 text-red-300 border-red-800'
+                }`}
+              >
+                {areAllObjectivesComplete ? '🪜 ESCAPAR · VICTORIA' : '🏃 HUIR POR LA ESCALERA'}
+              </button>
+            )}
+          </>
         )}
       </div>
 
-      {/* 3. BOTTOM MINI LOG TICKER */}
-      <div className="hq-hud-log p-3 bg-stone-950 border-t border-stone-800/80 shrink-0 space-y-1.5">
-        <div className="flex items-center justify-between text-[9px] font-pixel text-stone-500">
-          <span className="flex items-center gap-1">
-            <ScrollText className="w-3 h-3 text-stone-400" /> REGISTRO RECIENTE:
+      {/* Log: last line on small screens, recent entries where there is room */}
+      <div className="hq-hud-log px-2.5 py-1.5 bg-stone-950 border-t border-stone-800/80 shrink-0">
+        <div className="flex items-center gap-2">
+          <ScrollText className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+          <span className="hq-hud-log-last flex-1 min-w-0 truncate text-[11px] font-medieval text-stone-300" title={lastLog?.text}>
+            {lastLog ? lastLog.text : 'Sin eventos todavía.'}
           </span>
           <button
             onClick={onOpenGameLogs}
-            className="text-amber-400 hover:text-amber-300 underline cursor-pointer font-bold"
+            className="h-9 px-2 shrink-0 text-[9px] font-pixel text-amber-400 hover:text-amber-300 border border-stone-800 hover:border-amber-700 rounded-lg cursor-pointer font-bold"
+            title="Ver registro completo"
           >
-            Ver Todo ({logs.length})
+            REGISTRO ({logs.length})
           </button>
         </div>
-
-        <div className="hq-hud-log-list space-y-1 max-h-32 overflow-y-auto pr-0.5">
-          {recentLogs.map((log) => (
+        <div className="hq-hud-log-list mt-1.5 space-y-1 max-h-28 overflow-y-auto">
+          {recentLogs.slice(0, -1).map((log) => (
             <div
               key={log.id}
-              className="text-[10px] font-medieval text-stone-300 leading-tight bg-stone-900/80 p-1.5 rounded border border-stone-800 flex items-start gap-1.5"
+              className="text-[10px] font-medieval text-stone-400 leading-tight bg-stone-900/80 px-1.5 py-1 rounded border border-stone-800 flex items-start gap-1.5"
             >
               <span className="text-stone-500 font-pixel text-[8px] shrink-0 mt-0.5">[{log.timestamp}]</span>
               <span className="flex-1">{log.text}</span>
