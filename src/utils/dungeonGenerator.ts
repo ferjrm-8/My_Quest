@@ -195,7 +195,7 @@ export function generateProceduralQuest(options: GenerateOptions = {}): Quest {
       (pd) => !rooms.some((other) => pd.tileB.x >= other.x && pd.tileB.x < other.x + other.w && pd.tileB.y >= other.y && pd.tileB.y < other.y + other.h)
     );
 
-    const chosen = validDoors.length > 0 ? validDoors : possibleDoors;
+    const chosen = [...(validDoors.length > 0 ? validDoors : possibleDoors)].sort(() => Math.random() - 0.5);
     if (chosen.length > 0) {
       const primaryDoor = chosen[0];
       doors.push({
@@ -226,17 +226,35 @@ export function generateProceduralQuest(options: GenerateOptions = {}): Quest {
     }
   });
 
-  // Secret Door in one of the middle rooms hiding a treasure chamber
+  // Secret door on a random wall of a middle room: hidden until searched
   if (rooms.length > 5) {
-    const secretRoom = rooms[3];
-    secretDoors.push({
-      id: 'sd_secret_1',
-      x: secretRoom.x,
-      y: secretRoom.y + 1,
-      orientation: 'vertical',
-      revealed: false,
-      isOpen: false,
-    });
+    const secretRoom = rooms[randInt(2, rooms.length - 2)];
+    const sides = [
+      { orientation: 'horizontal' as const, tileA: { x: secretRoom.x + 1, y: secretRoom.y }, tileB: { x: secretRoom.x + 1, y: secretRoom.y - 1 } },
+      { orientation: 'horizontal' as const, tileA: { x: secretRoom.x + secretRoom.w - 2, y: secretRoom.y + secretRoom.h - 1 }, tileB: { x: secretRoom.x + secretRoom.w - 2, y: secretRoom.y + secretRoom.h } },
+      { orientation: 'vertical' as const, tileA: { x: secretRoom.x, y: secretRoom.y + 1 }, tileB: { x: secretRoom.x - 1, y: secretRoom.y + 1 } },
+      { orientation: 'vertical' as const, tileA: { x: secretRoom.x + secretRoom.w - 1, y: secretRoom.y + secretRoom.h - 2 }, tileB: { x: secretRoom.x + secretRoom.w, y: secretRoom.y + secretRoom.h - 2 } },
+    ].filter(
+      (sd) =>
+        sd.tileB.x >= 0 && sd.tileB.x < mapWidth && sd.tileB.y >= 0 && sd.tileB.y < mapHeight &&
+        !rooms.some((other) => other.id !== secretRoom.id && sd.tileB.x >= other.x && sd.tileB.x < other.x + other.w && sd.tileB.y >= other.y && sd.tileB.y < other.y + other.h) &&
+        !doors.some((d) => (d.tileA.x === sd.tileA.x && d.tileA.y === sd.tileA.y) || (d.tileB.x === sd.tileB.x && d.tileB.y === sd.tileB.y))
+    );
+    if (sides.length > 0) {
+      const sd = sides[randInt(0, sides.length - 1)];
+      doors.push({
+        id: `door_secret_${doorIdCounter++}`,
+        x: sd.tileB.x,
+        y: sd.tileB.y,
+        orientation: sd.orientation,
+        isOpen: false,
+        connectsRooms: [secretRoom.id, 'corridor'],
+        tileA: sd.tileA,
+        tileB: sd.tileB,
+        isSecret: true,
+        revealed: false,
+      });
+    }
   }
 
   // 4. Place Interactive Furniture & Varied Loot across rooms
@@ -406,14 +424,15 @@ export function generateProceduralQuest(options: GenerateOptions = {}): Quest {
   // 6. Spawn Monsters: 24 to 32 monsters total for deep ~30 min tactical crawl
   // Spawn the Supreme Boss in the deepest chamber
   const bossPos = findUnoccupiedTileInRoom(bossRoom) || { x: bossRoom.x + 1, y: bossRoom.y + 1 };
-  monsters.push(
-    createMonster(bossTemplate.type, bossPos.x, bossPos.y, {
-      customName: bossTemplate.name,
-      bonusHp: bossTemplate.bonusHp + (floor > 1 ? floor : 0),
-      roomId: bossRoom.id,
-      isBoss: true,
-    })
-  );
+  const boss = createMonster(bossTemplate.type, bossPos.x, bossPos.y, {
+    customName: bossTemplate.name,
+    bonusHp: bossTemplate.bonusHp + (floor > 1 ? floor : 0),
+    roomId: bossRoom.id,
+    isBoss: true,
+  });
+  boss.attackBonus = bossTemplate.attackBonus + Math.floor((floor - 1) / 3);
+  boss.bountyGold += floor * 25;
+  monsters.push(boss);
 
   // Supreme Boss Bodyguards
   const bg1Pos = findUnoccupiedTileInRoom(bossRoom);
@@ -437,12 +456,13 @@ export function generateProceduralQuest(options: GenerateOptions = {}): Quest {
   rooms.forEach((r, idx) => {
     if (idx === 0 || r.id === bossRoom.id) return;
 
-    const monsterCount = randInt(1, 3);
+    const monsterCount = randInt(1, 3) + (floor >= 3 && Math.random() < 0.35 ? 1 : 0);
     for (let m = 0; m < monsterCount; m++) {
       const freePos = findUnoccupiedTileInRoom(r);
       if (!freePos) break;
 
-      const roll = Math.random();
+      // Deeper floors shift the mix towards nastier creatures
+      const roll = Math.random() + Math.min(0.25, (floor - 1) * 0.04);
       let mType: 'goblin' | 'orc' | 'skeleton' | 'zombie' | 'fimir' | 'mummy' | 'chaos_warrior' = 'goblin';
 
       if (roll < 0.25) mType = 'goblin';
@@ -453,16 +473,21 @@ export function generateProceduralQuest(options: GenerateOptions = {}): Quest {
       else if (roll < 0.95) mType = 'mummy';
       else mType = 'chaos_warrior';
 
-      monsters.push(
-        createMonster(mType, freePos.x, freePos.y, {
-          roomId: r.id,
-        })
-      );
+      const elite = floor >= 3 && Math.random() < 0.2;
+      const spawned = createMonster(mType, freePos.x, freePos.y, {
+        roomId: r.id,
+        bonusHp: elite ? 1 : 0,
+      });
+      if (elite) {
+        spawned.name = `${spawned.name} veterano`;
+        spawned.bountyGold += 20;
+      }
+      monsters.push(spawned);
     }
   });
 
   // Add 4-6 Roaming Patrol Monsters in the Corridors (classic wandering monsters)
-  for (let p = 0; p < randInt(4, 6); p++) {
+  for (let p = 0; p < randInt(4, 6) + Math.min(4, floor - 1); p++) {
     for (let tryCount = 0; tryCount < 40; tryCount++) {
       const rx = randInt(2, mapWidth - 3);
       const ry = randInt(2, mapHeight - 3);
@@ -486,8 +511,11 @@ export function generateProceduralQuest(options: GenerateOptions = {}): Quest {
     number: floor,
     title: `Mazmorra Aleatoria: Las Catacumbas de ${bossTemplate.name}`,
     subtitle: `Partida Táctica Épica (~30 Min) • ${rooms.length} Salas • ${monsters.length} Monstruos`,
-    intro: `«Los arcanos de Loretome revelan una catacumba cambiante en las entrañas de la tierra», advierte Mentor. «En esta expedición, el laberinto de salas, trampas y criaturas es completamente nuevo y desconocido. Deberéis purgar a todas las criaturas del Caos y derrotar al temible ${bossTemplate.name} antes de poder regresar a la superficie por las escaleras de salida.»`,
-    objective: `1) Derrotar a ${bossTemplate.name}. 2) Purgar el escenario de todos los monstruos. 3) Escapar por la escalera.`,
+    intro: `«Los arcanos de Loretome revelan una catacumba cambiante en las entrañas de la tierra», advierte Mentor. «En esta expedición, el laberinto de salas, trampas y criaturas es completamente nuevo y desconocido. Deberéis derrotar al temible ${bossTemplate.name} y regresar a la superficie por las escaleras de salida. Purgar cada rincón tiene premio, pero nadie os obliga a morir por ello.»`,
+    objective: `Derrota a ${bossTemplate.name} y escapa por la escalera. Purgar toda la mazmorra da botín extra. Huir antes es posible, sin recompensa.`,
+    mode: 'procedural',
+    objectiveKind: 'purge',
+    floor,
     rewardGold: 150 + floor * 50,
     rewardSkillPoints: 3 + Math.floor(floor / 2),
     mapWidth,

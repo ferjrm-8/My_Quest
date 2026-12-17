@@ -22,7 +22,7 @@ export interface Spell {
   name: string;
   element: 'fire' | 'earth' | 'water' | 'air';
   description: string;
-  effectType: 'heal' | 'damage' | 'buff_defense' | 'sleep' | 'tempest' | 'pass_rock' | 'genie';
+  effectType: 'heal' | 'damage' | 'buff_defense' | 'buff_attack' | 'buff_move' | 'veil' | 'sleep' | 'tempest' | 'pass_rock' | 'genie';
   value: number;
   icon: string;
   isUsed?: boolean;
@@ -92,6 +92,15 @@ export interface Hero {
   color: string;
   portrait: string;
   lore: string;
+  // Temporary spell/potion effects (cleared between quests)
+  attackBonusNextAttack?: number;
+  defenseBonusUntilWounded?: number;
+  moveMultiplierNextRoll?: number;
+  passThroughRock?: boolean;
+  veilOfMist?: boolean;
+  activeSkillUsedThisQuest?: boolean;
+  mirageUsedThisQuest?: boolean;
+  escaped?: boolean;
 }
 
 export interface Monster {
@@ -114,6 +123,11 @@ export interface Monster {
   icon: string;
   color: string;
   isBoss?: boolean;
+  attackBonus?: number;
+  stunnedTurns?: number;
+  asleep?: boolean;
+  bossSpellUsed?: boolean;
+  heldOnce?: boolean;
 }
 
 export type TileType = 'floor' | 'wall' | 'corridor' | 'empty';
@@ -141,6 +155,8 @@ export interface Door {
   connectsRooms: [string, string]; // room IDs or corridor
   tileA: { x: number; y: number };
   tileB: { x: number; y: number };
+  isSecret?: boolean;
+  revealed?: boolean;
 }
 
 export interface Trap {
@@ -174,8 +190,28 @@ export interface RoomDef {
   trapsSearched: boolean;
 }
 
+export type QuestMode = 'classic' | 'procedural';
+export type ObjectiveKind = 'slay_boss' | 'rescue' | 'purge';
+
+export interface RescueTarget {
+  name: string;
+  x: number;
+  y: number;
+  bodyPoints: number;
+  maxBodyPoints: number;
+  defendDice: number;
+  freed: boolean;
+  escaped: boolean;
+  isDead: boolean;
+  roomId?: string;
+}
+
 export interface Quest {
   id: string;
+  mode?: QuestMode;
+  objectiveKind?: ObjectiveKind;
+  floor?: number;
+  rescueTarget?: RescueTarget;
   number: number;
   title: string;
   subtitle: string;

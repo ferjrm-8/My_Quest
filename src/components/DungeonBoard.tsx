@@ -96,8 +96,8 @@ const ExitStaircaseView: React.FC<ExitStaircaseViewProps> = ({ allObjectivesComp
       }`}
       title={
         allObjectivesComplete
-          ? 'Escalera de Salida (¡ABIERTA! Camina aquí para escapar con la victoria)'
-          : 'Escalera de Salida (SELLADA: Debes aniquilar al Jefe y purgar todos los monstruos)'
+          ? 'Escalera de Salida (¡ABIERTA! Pulsa ESCAPAR en el panel)'
+          : 'Escalera de Salida (objetivo pendiente: puedes huir sin recompensa)'
       }
     >
       <ExitStaircaseSprite isOpen={allObjectivesComplete} />
@@ -120,6 +120,7 @@ interface DungeonBoardProps {
   onFurnitureClick: (furniture: Furniture) => void;
   isMoving: boolean;
   allObjectivesComplete?: boolean;
+  objectiveLabel?: string;
   activeActorTile?: { x: number; y: number } | null;
 }
 
@@ -138,6 +139,7 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
   onFurnitureClick,
   isMoving,
   allObjectivesComplete = false,
+  objectiveLabel,
   activeActorTile = null,
 }) => {
   const { mapWidth, mapHeight, rooms, doors, traps, furniture, exitPosition } = quest;
@@ -178,6 +180,7 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
   // Helper: Find a door that connects a room tile (fromX, fromY) across a specific wall edge to (toX, toY)
   const findDoorOnEdge = (fromX: number, fromY: number, toX: number, toY: number): Door | undefined => {
     return doors.find((d) => {
+      if (d.isSecret && !d.revealed) return false;
       if (d.tileA && d.tileB) {
         const match1 = isSamePoint(d.tileA, { x: fromX, y: fromY }) && isSamePoint(d.tileB, { x: toX, y: toY });
         const match2 = isSamePoint(d.tileB, { x: fromX, y: fromY }) && isSamePoint(d.tileA, { x: toX, y: toY });
@@ -226,6 +229,23 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
 
       const isActiveActor = Boolean(activeActorTile && activeActorTile.x === x && activeActorTile.y === y);
 
+      const roomIdx = room ? rooms.indexOf(room) : -1;
+      const roomPalette = [
+        ['#2e2620', '#261f19'],
+        ['#2a2e26', '#22261f'],
+        ['#2e2430', '#251d27'],
+        ['#33261a', '#2a1f15'],
+        ['#26303a', '#1f2831'],
+        ['#30261e', '#28201a'],
+      ][((roomIdx % 6) + 6) % 6];
+      const checker = (x + y) % 2 === 0;
+      const rescueAtTile =
+        quest.rescueTarget &&
+        !quest.rescueTarget.isDead &&
+        !quest.rescueTarget.escaped &&
+        quest.rescueTarget.x === x &&
+        quest.rescueTarget.y === y;
+
       gridCells.push(
         <div
           key={`${x}-${y}`}
@@ -261,10 +281,11 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
             isInteractiveFurniture ? 'ring-2 ring-yellow-400 cursor-pointer z-20' : ''
           }`}
           style={{
+            backgroundColor: visible ? (room ? roomPalette[checker ? 0 : 1] : checker ? '#1a1712' : '#14110d') : undefined,
             backgroundImage: visible
               ? room
-                ? 'radial-gradient(circle at 50% 50%, rgba(217, 119, 6, 0.07) 0%, rgba(18, 14, 11, 0.95) 100%)'
-                : 'radial-gradient(circle at 50% 50%, rgba(148, 163, 184, 0.04) 0%, rgba(10, 9, 8, 0.95) 100%)'
+                ? 'radial-gradient(circle at 50% 42%, rgba(255,190,100,0.10) 0%, rgba(0,0,0,0.28) 100%)'
+                : 'radial-gradient(circle at 50% 50%, rgba(148,163,184,0.05) 0%, rgba(0,0,0,0.35) 100%)'
               : undefined,
           }}
           title={
@@ -278,8 +299,8 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
               ? `${heroAtTile.name} (${heroAtTile.bodyPoints}/${heroAtTile.maxBodyPoints} PV)`
               : isExit
               ? allObjectivesComplete
-                ? 'Escalera de Salida (¡ABIERTA! Camina aquí para escapar con la victoria)'
-                : 'Escalera de Salida (SELLADA: Debes aniquilar al Jefe y purgar todos los monstruos)'
+                ? 'Escalera de Salida (¡ABIERTA! Pulsa ESCAPAR en el panel)'
+                : 'Escalera de Salida (objetivo pendiente: puedes huir sin recompensa)'
               : furnAtTile
               ? `${furnAtTile.name} ${furnAtTile.searched ? '(Registrado)' : ''}`
               : `Casilla (${x}, ${y})`
@@ -508,6 +529,32 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
                 type={monsterAtTile.type}
                 isBoss={Boolean(monsterAtTile.isBoss)}
               />
+              {(monsterAtTile.stunnedTurns || 0) > 0 && (
+                <span className="absolute -top-2 -right-2 text-sm z-40" title="Aturdido/dormido: pierde su turno">💤</span>
+              )}
+              {monsterAtTile.maxBodyPoints > 1 && (
+                <div className="w-8 h-1 bg-black/80 border border-red-950 rounded overflow-hidden -mt-0.5">
+                  <div
+                    className="h-full bg-red-500"
+                    style={{ width: `${Math.max(0, (monsterAtTile.bodyPoints / monsterAtTile.maxBodyPoints) * 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SIR RAGNAR */}
+          {visible && rescueAtTile && quest.rescueTarget && (
+            <div
+              className="relative z-30 flex flex-col items-center justify-center"
+              title={`Sir Ragnar (${quest.rescueTarget.bodyPoints}/${quest.rescueTarget.maxBodyPoints} PV)${quest.rescueTarget.freed ? ' — liberado' : ' — encadenado'}`}
+            >
+              <div className={`w-7 h-7 sm:w-9 sm:h-9 rounded-full border-2 flex items-center justify-center text-base sm:text-xl shadow-[0_4px_10px_rgba(0,0,0,0.8)] ${quest.rescueTarget.freed ? 'bg-sky-950 border-sky-300 animate-pulse' : 'bg-stone-800 border-stone-500'}`}>
+                🛡️
+              </div>
+              <span className="text-[8px] font-pixel text-sky-200 bg-black/70 px-1 rounded -mt-1">
+                {quest.rescueTarget.freed ? 'RAGNAR' : '⛓️ RAGNAR'}
+              </span>
             </div>
           )}
 
@@ -539,23 +586,22 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
   }
 
   return (
-    <div className="relative inline-block p-3 sm:p-5 bg-gradient-to-b from-[#181512] via-[#100e0c] to-[#0a0807] rounded-2xl border-4 border-[#3a3227] shadow-[0_20px_60px_rgba(0,0,0,0.95)]">
+    <div className="relative inline-block p-3 sm:p-5 hq-panel rounded-2xl">
       {/* Board Header with Dimensions & Ambiance */}
       <div className="flex items-center justify-between mb-2 px-1 text-[10px] font-pixel text-stone-500 border-b border-stone-800/80 pb-1.5">
         <div className="flex items-center gap-2 text-amber-500 font-bold">
-          <span>⚔️ TABLERO DE HEROQUEST</span>
+          <span className="font-cinzel text-amber-300 tracking-widest">⚔️ {quest.title.toUpperCase()}</span>
           <span className="text-stone-600 font-normal">|</span>
           <span className="text-stone-400 font-normal">{mapWidth}x{mapHeight} Cuadrículas</span>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-stone-400">Salas: {rooms.length}</span>
-          <span className="text-stone-400">Puertas: {doors.length}</span>
+          {objectiveLabel && <span className="text-amber-200/90 font-medieval normal-case text-[11px]">{objectiveLabel}</span>}
         </div>
       </div>
 
       {/* Grid container with uniform outer dungeon masonry border */}
       <div
-        className="grid gap-[1px] bg-[#0c0a09] p-1 rounded-xl border-4 border-[#3a342c] shadow-inner overflow-hidden"
+        className="grid gap-[1px] bg-[#0c0a09] p-1.5 rounded-lg border-4 border-[#4a3826] shadow-[inset_0_0_40px_rgba(0,0,0,0.9)] overflow-hidden"
         style={{
           gridTemplateColumns: `repeat(${mapWidth}, minmax(0, 1fr))`,
         }}
@@ -568,7 +614,7 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-1.5">
             <div className="w-2.5 h-2.5 rounded bg-emerald-500 ring-1 ring-emerald-300" />
-            <span>Casilla válida de movimiento</span>
+            <span>Destino alcanzable (clic y camina)</span>
           </div>
           <div className="flex items-center gap-1.5">
             <div className="w-2.5 h-2.5 rounded bg-red-600 ring-1 ring-red-300" />
@@ -581,7 +627,7 @@ export const DungeonBoard: React.FC<DungeonBoardProps> = ({
         </div>
 
         <div className="text-stone-500 font-medieval italic">
-          Haz clic en casillas verdes o usa flechas/WASD para mover
+          Clic en destino, flechas o WASD
         </div>
       </div>
     </div>

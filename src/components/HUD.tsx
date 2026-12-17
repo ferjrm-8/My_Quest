@@ -52,7 +52,10 @@ interface HUDProps {
   livingMonstersCount: number;
   isDungeonCleared: boolean;
   areAllObjectivesComplete: boolean;
-  unlockedActiveSkill?: { name: string; icon: string; description: string; effect: string } | null;
+  unlockedActiveSkill?: { name: string; icon: string; description: string; effect: string; usedThisQuest?: boolean } | null;
+  objectiveLabel?: string;
+  canEscape?: boolean;
+  onEscape?: () => void;
   onUseActiveSkill?: () => void;
   onRollMovement: () => void;
   onInitiateAttack: () => void;
@@ -101,6 +104,9 @@ export const HUD: React.FC<HUDProps> = ({
   areAllObjectivesComplete,
   unlockedActiveSkill,
   onUseActiveSkill,
+  objectiveLabel,
+  canEscape = false,
+  onEscape,
   onRollMovement,
   onInitiateAttack,
   onOpenSpellCast,
@@ -143,7 +149,7 @@ export const HUD: React.FC<HUDProps> = ({
   const recentLogs = logs.slice(-4);
 
   return (
-    <aside className="w-full md:w-84 lg:w-96 bg-stone-900 border-t-2 md:border-t-0 md:border-l-2 border-stone-800 flex flex-col justify-between shrink-0 shadow-2xl z-20 overflow-y-auto max-h-[45vh] md:max-h-full">
+    <aside className="w-full md:w-84 lg:w-96 hq-panel border-t-2 md:border-t-0 md:border-l-2 flex flex-col justify-between shrink-0 z-20 overflow-y-auto max-h-[45vh] md:max-h-full">
       {/* 1. TOP DOCKED BAR: Navigation, Modals & Quick Menu */}
       <div className="p-3 bg-stone-950 border-b border-stone-800/80 flex flex-col gap-2 shrink-0">
         <div className="flex items-center justify-between gap-1">
@@ -163,7 +169,7 @@ export const HUD: React.FC<HUDProps> = ({
                 ? 'bg-yellow-500 text-stone-950 border-yellow-300 animate-pulse'
                 : 'bg-stone-900 text-stone-400 border-stone-800'
             }`}>
-              {areAllObjectivesComplete ? '✨ SALIDA LIBRE' : '🔒 SALIDA SELLADA'}
+              {areAllObjectivesComplete ? '✨ SALIDA LIBRE' : '🪜 HUIR POSIBLE'}
             </span>
           </div>
 
@@ -233,6 +239,16 @@ export const HUD: React.FC<HUDProps> = ({
           </button>
         </div>
       </div>
+
+      {objectiveLabel && (
+        <div className="px-3 py-2 bg-[#171208] border-b border-amber-900/50 text-[11px] font-medieval text-amber-200 flex items-center gap-2 shrink-0">
+          <Scroll className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span className="leading-tight">{objectiveLabel}</span>
+          <span className="ml-auto text-[10px] font-pixel text-stone-400 shrink-0">
+            👹 {livingMonstersCount}
+          </span>
+        </div>
+      )}
 
       {/* 2. MAIN ACTIVE CONTROL BODY */}
       <div className="p-3.5 space-y-3 flex-1 overflow-y-auto">
@@ -313,6 +329,16 @@ export const HUD: React.FC<HUDProps> = ({
                   </span>
                 </div>
               </div>
+
+              {(activeHero.attackBonusNextAttack || activeHero.defenseBonusUntilWounded || activeHero.veilOfMist || activeHero.passThroughRock || (activeHero.moveMultiplierNextRoll || 1) > 1) ? (
+                <div className="mt-2 flex flex-wrap gap-1 text-[9px] font-pixel">
+                  {activeHero.attackBonusNextAttack ? <span className="px-1.5 py-0.5 rounded bg-red-950 border border-red-700 text-red-300">🦁 +{activeHero.attackBonusNextAttack} ATQ</span> : null}
+                  {activeHero.defenseBonusUntilWounded ? <span className="px-1.5 py-0.5 rounded bg-stone-800 border border-stone-500 text-stone-200">🪨 +{activeHero.defenseBonusUntilWounded} DEF</span> : null}
+                  {activeHero.veilOfMist ? <span className="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-700 text-cyan-300">🌫️ VELO</span> : null}
+                  {activeHero.passThroughRock ? <span className="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-700 text-amber-300">🪨 ATRAVIESA MUROS</span> : null}
+                  {(activeHero.moveMultiplierNextRoll || 1) > 1 ? <span className="px-1.5 py-0.5 rounded bg-sky-950 border border-sky-700 text-sky-300">💨 VIENTO VELOZ</span> : null}
+                </div>
+              ) : null}
 
               {/* Combat Stats & Gold */}
               <div className="mt-2 pt-2 border-t border-stone-800 flex items-center justify-between text-[10px] font-pixel text-stone-300">
@@ -484,15 +510,15 @@ export const HUD: React.FC<HUDProps> = ({
                 {unlockedActiveSkill && onUseActiveSkill && (
                   <button
                     onClick={onUseActiveSkill}
-                    disabled={hasActed || activeHero.isDead}
+                    disabled={hasActed || activeHero.isDead || unlockedActiveSkill.usedThisQuest}
                     className={`col-span-2 py-2 px-2.5 rounded-lg font-pixel text-[10px] flex items-center justify-center gap-2 border-2 transition font-bold ${
-                      hasActed || activeHero.isDead
+                      hasActed || activeHero.isDead || unlockedActiveSkill.usedThisQuest
                         ? 'bg-stone-950 text-stone-600 border-stone-800 cursor-not-allowed'
                         : 'bg-gradient-to-r from-purple-900 to-amber-900 text-yellow-200 border-yellow-400 shadow-lg cursor-pointer animate-pulse'
                     }`}
                   >
                     <span>{unlockedActiveSkill.icon}</span>
-                    <span>{unlockedActiveSkill.name}</span>
+                    <span>{unlockedActiveSkill.name}{unlockedActiveSkill.usedThisQuest ? ' (USADA)' : ' (1/MISIÓN)'}</span>
                   </button>
                 )}
 
@@ -528,6 +554,19 @@ export const HUD: React.FC<HUDProps> = ({
                   </button>
                 )}
               </div>
+
+              {canEscape && onEscape && (
+                <button
+                  onClick={onEscape}
+                  className={`w-full py-2.5 px-3 rounded-lg font-pixel text-[11px] border-2 font-bold cursor-pointer shadow-lg ${
+                    areAllObjectivesComplete
+                      ? 'bg-gradient-to-r from-amber-600 to-yellow-500 text-stone-950 border-yellow-300 animate-pulse'
+                      : 'bg-stone-900 hover:bg-red-950 text-red-300 border-red-800'
+                  }`}
+                >
+                  {areAllObjectivesComplete ? '🪜 ESCAPAR CON LA VICTORIA' : '🏃 HUIR POR LA ESCALERA (SIN RECOMPENSA)'}
+                </button>
+              )}
 
               {/* End Hero Turn Button */}
               <div className="pt-2">

@@ -4,12 +4,14 @@ import { createMonster } from './monstersData';
 export const QUESTS: Quest[] = [
   {
     id: 'quest_1',
+    mode: 'classic',
+    objectiveKind: 'slay_boss',
     number: 1,
     title: 'La Prueba',
     subtitle: 'Las Catacumbas de Verag el Gárgola',
     intro:
       '«Habéis completado vuestro adiestramiento militar bajo mi tutela», proclama la voz solemne de Mentor. «Ahora debéis superar La Prueba: adentraos en las catacumbas de Fellmarg y destruid a la temible Gárgola de piedra Verag y sus secuaces del Caos. Buscad el cofre del tesoro ancestral y regresad con vida por las escaleras.»',
-    objective: 'Encuentra y destruye a la Gárgola Verag, abre el cofre del tesoro y escapa por la trampilla.',
+    objective: 'Destruye a la Gárgola Verag y escapa por la escalera. El cofre del tesoro es botín extra.',
     rewardGold: 100,
     rewardSkillPoints: 2,
     mapWidth: 16,
@@ -89,10 +91,10 @@ export const QUESTS: Quest[] = [
       { id: 'd4', x: 9, y: 5, orientation: 'horizontal', isOpen: false, connectsRooms: ['central_hall', 'corridor'], tileA: { x: 9, y: 6 }, tileB: { x: 9, y: 5 } },
       // Treasury door opening west into central hall
       { id: 'd5', x: 13, y: 10, orientation: 'vertical', isOpen: false, connectsRooms: ['treasury', 'central_hall'], tileA: { x: 12, y: 10 }, tileB: { x: 13, y: 10 } },
+      // Secret door: start room south wall, found by searching for traps/secret doors
+      { id: 'sd1', x: 1, y: 5, orientation: 'horizontal', isOpen: false, connectsRooms: ['start_room', 'corridor'], tileA: { x: 1, y: 4 }, tileB: { x: 1, y: 5 }, isSecret: true, revealed: false },
     ],
-    secretDoors: [
-      { id: 'sd1', x: 1, y: 5, orientation: 'horizontal', revealed: false, isOpen: false },
-    ],
+    secretDoors: [],
     traps: [
       { id: 'tr1', x: 4, y: 6, type: 'pit', detected: false, sprung: false, damage: 1 },
       { id: 'tr2', x: 11, y: 6, type: 'falling_rock', detected: false, sprung: false, damage: 2 },
@@ -175,12 +177,26 @@ export const QUESTS: Quest[] = [
   },
   {
     id: 'quest_2',
+    mode: 'classic',
+    objectiveKind: 'rescue',
+    rescueTarget: {
+      name: 'Sir Ragnar',
+      x: 12,
+      y: 11,
+      bodyPoints: 3,
+      maxBodyPoints: 3,
+      defendDice: 2,
+      freed: false,
+      escaped: false,
+      isDead: false,
+      roomId: 'cell_block',
+    },
     number: 2,
     title: 'El Rescate de Sir Ragnar',
     subtitle: 'Las Mazmorras del Señor Orco',
     intro:
       '«Sir Ragnar, uno de los más nobles caballeros del Emperador, ha sido capturado tras una emboscada», dice Mentor. «Está encadenado en las profundidades de esta prisión subterránea custodiada por orcos y fimirs. Debéis encontrarlo, liberarlo de sus cadenas y escoltarlo ileso hasta la escalera.»',
-    objective: 'Encuentra a Sir Ragnar en las celdas y escoltad a los héroes de vuelta a la salida.',
+    objective: 'Libera a Sir Ragnar en las celdas y escoltadlo hasta la escalera. Si muere, la misión fracasa.',
     rewardGold: 150,
     rewardSkillPoints: 3,
     mapWidth: 16,

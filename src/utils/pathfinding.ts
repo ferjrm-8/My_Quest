@@ -422,3 +422,118 @@ export function getValidHeroMoves(
   return results;
 }
 
+
+export interface ReachableDestination {
+  x: number;
+  y: number;
+  cost: number;
+  path: Point[];
+}
+
+/**
+ * All tiles a hero can reach with `movement` points (BFS), with the path.
+ * Allies can be passed through but not stopped on. Monsters block unless
+ * `passMonsters` (Velo de Niebla). Walls block unless `passWalls`
+ * (Atravesar la Roca). Closed doors always block.
+ */
+export function getReachableDestinations(
+  hero: Hero,
+  quest: Quest,
+  allHeroes: Hero[],
+  movement: number,
+  opts: { passMonsters?: boolean; passWalls?: boolean } = {}
+): ReachableDestination[] {
+  if (movement <= 0 || hero.isDead) return [];
+  const { mapWidth, mapHeight, rooms, doors, furniture, monsters } = quest;
+  const allies = allHeroes.filter((h) => !h.isDead && h.id !== hero.id);
+  const blockingMonsters = monsters.filter((m) => !m.isDead && m.revealed);
+  const rescue = quest.rescueTarget;
+
+  const start = { x: hero.x, y: hero.y };
+  const visited = new Map<string, Point[]>();
+  visited.set(`${start.x},${start.y}`, []);
+  const queue: { pt: Point; path: Point[] }[] = [{ pt: start, path: [] }];
+  const results: ReachableDestination[] = [];
+  const dirs = [
+    { dx: 0, dy: -1 },
+    { dx: 0, dy: 1 },
+    { dx: -1, dy: 0 },
+    { dx: 1, dy: 0 },
+  ];
+
+  while (queue.length > 0) {
+    const { pt, path } = queue.shift()!;
+    if (path.length >= movement) continue;
+    for (const { dx, dy } of dirs) {
+      const nx = pt.x + dx;
+      const ny = pt.y + dy;
+      const key = `${nx},${ny}`;
+      if (visited.has(key)) continue;
+      if (nx < 0 || nx >= mapWidth || ny < 0 || ny >= mapHeight) continue;
+      if (!opts.passWalls && !canCrossBoundary(pt.x, pt.y, nx, ny, rooms, doors)) continue;
+      if (furniture.some((f) => nx >= f.x && nx < f.x + f.w && ny >= f.y && ny < f.y + f.h)) continue;
+      const monsterHere = blockingMonsters.some((m) => m.x === nx && m.y === ny);
+      if (monsterHere && !opts.passMonsters) continue;
+      const targetRoom = getRoomAtCoord(nx, ny, rooms);
+      if (targetRoom && !targetRoom.revealed && !opts.passWalls) {
+        const hasOpenDoor = doors.some(
+          (d) =>
+            d.isOpen &&
+            ((d.x === nx && d.y === ny) ||
+              (d.tileA && isSamePoint(d.tileA, { x: nx, y: ny })) ||
+              (d.tileB && isSamePoint(d.tileB, { x: nx, y: ny })))
+        );
+        if (!hasOpenDoor) continue;
+      }
+      const newPath = [...path, { x: nx, y: ny }];
+      visited.set(key, newPath);
+      queue.push({ pt: { x: nx, y: ny }, path: newPath });
+      const allyHere = allies.some((h) => h.x === nx && h.y === ny);
+      const rescueHere = rescue && !rescue.isDead && !rescue.escaped && rescue.x === nx && rescue.y === ny;
+      if (!allyHere && !monsterHere && !rescueHere) {
+        results.push({ x: nx, y: ny, cost: newPath.length, path: newPath });
+      }
+    }
+  }
+  return results;
+}
+
+/** Line of sight for spells and crossbow: straight-ish line, walls and furniture block. */
+export function hasLineOfSight(
+  from: Point,
+  to: Point,
+  quest: Quest,
+  maxRange = 10
+): boolean {
+  const dist = Math.abs(to.x - from.x) + Math.abs(to.y - from.y);
+  if (dist > maxRange) return false;
+  // Bresenham line
+  let x = from.x;
+  let y = from.y;
+  const dx = Math.abs(to.x - from.x);
+  const dy = Math.abs(to.y - from.y);
+  const sx = from.x < to.x ? 1 : -1;
+  const sy = from.y < to.y ? 1 : -1;
+  let err = dx - dy;
+  let prev = { x, y };
+  let guard = 0;
+  while (!(x === to.x && y === to.y) && guard++ < 64) {
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      x += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      y += sy;
+    }
+    if (!canCrossBoundary(prev.x, prev.y, x, y, quest.rooms, quest.doors)) return false;
+    if (!(x === to.x && y === to.y)) {
+      if (quest.furniture.some((f) => x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h)) {
+        return false;
+      }
+    }
+    prev = { x, y };
+  }
+  return true;
+}

@@ -4,7 +4,8 @@ import { QUESTS } from './data/questsData';
 import { createInitialHeroes } from './data/heroesData';
 import { rollCombatDice, rollMovementDice } from './utils/dice';
 import { audio } from './utils/audio';
-import { canCrossBoundary, getSmartAIMove, getMonsterMovePath, getValidHeroMoves, HeroMoveDestination } from './utils/pathfinding';
+import { canCrossBoundary, getSmartAIMove, getMonsterMovePath, getReachableDestinations, hasLineOfSight, findBFSPath } from './utils/pathfinding';
+import { recomputeHeroStats, effectiveAttackDice, effectiveDefendDice, movementModifier, hasSkill } from './utils/heroStats';
 import { generateProceduralQuest } from './utils/dungeonGenerator';
 
 import { TitleScreen } from './components/TitleScreen';
@@ -20,22 +21,58 @@ import { PartyOverviewModal } from './components/PartyOverviewModal';
 import { QuestBriefingModal } from './components/QuestBriefingModal';
 import { GameLogModal } from './components/GameLogModal';
 
+const SAVE_KEY = 'myquest-save-v1';
+
+interface SavedGame {
+  version: number;
+  heroes: Hero[];
+  completedQuests: string[];
+  currentFloor: number;
+  inDungeon: boolean;
+  activeQuest?: Quest;
+  activeHeroIndex?: number;
+  roundNumber?: number;
+  logs?: GameLog[];
+}
+
+function loadSave(): SavedGame | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedGame;
+    if (!parsed || !Array.isArray(parsed.heroes) || parsed.heroes.length !== 4) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
-  // Game Navigation & Phase
+  const [initialSave] = useState<SavedGame | null>(() => loadSave());
+  const [hasSavedGame, setHasSavedGame] = useState<boolean>(Boolean(initialSave));
+  const [savedInDungeon, setSavedInDungeon] = useState<boolean>(Boolean(initialSave?.inDungeon));
+  const [completedQuests, setCompletedQuests] = useState<string[]>(initialSave?.completedQuests || []);
+
+  // Game Navigation & Phase (always land on title; continue from there)
   const [gamePhase, setGamePhase] = useState<'title' | 'dungeon'>('title');
 
   // Party & Quests
-  const [heroes, setHeroes] = useState<Hero[]>(() => createInitialHeroes());
+  const [heroes, setHeroes] = useState<Hero[]>(() =>
+    (initialSave?.heroes || createInitialHeroes()).map((h) => recomputeHeroStats(h))
+  );
   const heroesRef = useRef<Hero[]>(heroes);
   heroesRef.current = heroes;
   const [selectedQuest, setSelectedQuest] = useState<Quest>(QUESTS[0]);
-  const [activeQuest, setActiveQuest] = useState<Quest>(QUESTS[0]);
-  const [currentFloor, setCurrentFloor] = useState<number>(1);
+  const [activeQuest, setActiveQuest] = useState<Quest>(initialSave?.activeQuest || QUESTS[0]);
+  const [currentFloor, setCurrentFloor] = useState<number>(initialSave?.currentFloor || 1);
 
   // Turn management
-  const [activeHeroIndex, setActiveHeroIndex] = useState<number>(0);
+  const [activeHeroIndex, setActiveHeroIndex] = useState<number>(initialSave?.activeHeroIndex || 0);
   const [isMorcarTurn, setIsMorcarTurn] = useState<boolean>(false);
-  const [roundNumber, setRoundNumber] = useState<number>(1);
+  const [roundNumber, setRoundNumber] = useState<number>(initialSave?.roundNumber || 1);
+  const [isAnimatingMove, setIsAnimatingMove] = useState<boolean>(false);
+  const lastRollTotalRef = useRef<number>(0);
+  const outcomeRewardAppliedRef = useRef<boolean>(false);
   const [movementRemaining, setMovementRemaining] = useState<number>(0);
   const [hasRolledMovement, setHasRolledMovement] = useState<boolean>(false);
   const [hasActed, setHasActed] = useState<boolean>(false);
@@ -57,20 +94,64 @@ export default function App() {
   const [showPartyModal, setShowPartyModal] = useState<boolean>(false);
   const [showQuestBriefing, setShowQuestBriefing] = useState<boolean>(false);
   const [showLogsModal, setShowLogsModal] = useState<boolean>(false);
-  const [outcomeState, setOutcomeState] = useState<{ isOpen: boolean; isVictory: boolean }>({
+  const [outcomeState, setOutcomeState] = useState<{ isOpen: boolean; isVictory: boolean; isEscape?: boolean }>({
     isOpen: false,
     isVictory: false,
   });
 
   // Game log
-  const [logs, setLogs] = useState<GameLog[]>([
-    {
-      id: 'l1',
-      text: '¡Bienvenidos a HeroQuest! Mentor os aguarda en las catacumbas.',
-      type: 'info',
-      timestamp: '00:00',
-    },
-  ]);
+  const [logs, setLogs] = useState<GameLog[]>(
+    initialSave?.logs?.length
+      ? initialSave.logs
+      : [
+          {
+            id: 'l1',
+            text: '¡Bienvenidos a My Quest! Mentor os aguarda en las catacumbas.',
+            type: 'info',
+            timestamp: '00:00',
+          },
+        ]
+  );
+
+  // Persist heroes, progress and the run in progress (F5-safe)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const save: SavedGame = {
+          version: 1,
+          heroes: heroesRef.current,
+          completedQuests,
+          currentFloor,
+          inDungeon: gamePhase === 'dungeon' && !outcomeState.isOpen,
+          activeQuest,
+          activeHeroIndex,
+          roundNumber,
+          logs: logs.slice(-60),
+        };
+        localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+        setHasSavedGame(true);
+      } catch {
+        // storage full/unavailable: game continues in memory
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [heroes, completedQuests, currentFloor, gamePhase, activeQuest, activeHeroIndex, roundNumber, logs, outcomeState.isOpen]);
+
+  const handleDeleteSave = useCallback(() => {
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // ignore
+    }
+    setHasSavedGame(false);
+    setSavedInDungeon(false);
+    setCompletedQuests([]);
+    setCurrentFloor(1);
+    setHeroes(createInitialHeroes().map((h) => recomputeHeroStats(h)));
+    setSelectedQuest(QUESTS[0]);
+    setActiveQuest(QUESTS[0]);
+    setGamePhase('title');
+  }, []);
 
   const addLog = useCallback((text: string, type: GameLog['type'] = 'info') => {
     const time = new Date().toLocaleTimeString('es-ES', { minute: '2-digit', second: '2-digit' });
@@ -81,22 +162,39 @@ export default function App() {
   const activeActorTile = activeActorOverride || (activeHero ? { x: activeHero.x, y: activeHero.y } : null);
 
   // Initialize a quest
-  const startQuest = useCallback((questToStart: Quest) => {
+  const startQuest = useCallback((questToStart: Quest, opts: { heal?: 'full' | 'partial' } = {}) => {
     const questCopy: Quest = JSON.parse(JSON.stringify(questToStart));
+    // Corridor patrols are awake from the start (fog of war still hides them)
+    questCopy.monsters = questCopy.monsters.map((m) =>
+      m.roomId === 'corridor' ? { ...m, revealed: true } : m
+    );
+    outcomeRewardAppliedRef.current = false;
 
     // Place heroes at start positions
     setHeroes((prevHeroes) =>
       prevHeroes.map((h, idx) => {
         const pos = questCopy.startPositions[idx] || questCopy.startPositions[0];
-        return {
+        const healed =
+          opts.heal === 'partial'
+            ? Math.min(h.maxBodyPoints, Math.max(h.bodyPoints, 0) + Math.ceil(h.maxBodyPoints / 2))
+            : h.maxBodyPoints;
+        return recomputeHeroStats({
           ...h,
           x: pos.x,
           y: pos.y,
           isDead: false,
-          bodyPoints: h.maxBodyPoints,
+          escaped: false,
+          bodyPoints: healed,
           mindPoints: h.maxMindPoints,
           spells: h.spells.map((s) => ({ ...s, isUsed: false })),
-        };
+          attackBonusNextAttack: 0,
+          defenseBonusUntilWounded: 0,
+          moveMultiplierNextRoll: 1,
+          passThroughRock: false,
+          veilOfMist: false,
+          activeSkillUsedThisQuest: false,
+          mirageUsedThisQuest: false,
+        });
       })
     );
 
@@ -109,6 +207,7 @@ export default function App() {
     setHasActed(false);
     aiVisitedThisTurn.current.clear();
     setGamePhase('dungeon');
+    setSavedInDungeon(true);
     setOutcomeState({ isOpen: false, isVictory: false });
 
     addLog(`Comienza la misión: "${questCopy.title}". ${questCopy.intro}`, 'info');
@@ -176,11 +275,14 @@ export default function App() {
     [activeQuest, heroes, activeHero, getRoomAt]
   );
 
-  // Calculate valid movement destinations for active hero (supports passing through allies!)
+  // Every tile reachable with the remaining movement, with its path (one click = walk there)
   const validHeroMoveDestinations = React.useMemo(() => {
-    if (movementRemaining <= 0 || activeHero.isDead || isMorcarTurn) return [];
-    return getValidHeroMoves(activeHero, activeQuest, heroes, movementRemaining);
-  }, [movementRemaining, activeHero, isMorcarTurn, activeQuest, heroes]);
+    if (movementRemaining <= 0 || activeHero.isDead || isMorcarTurn || isAnimatingMove) return [];
+    return getReachableDestinations(activeHero, activeQuest, heroes, movementRemaining, {
+      passMonsters: Boolean(activeHero.veilOfMist),
+      passWalls: Boolean(activeHero.passThroughRock),
+    });
+  }, [movementRemaining, activeHero, isMorcarTurn, isAnimatingMove, activeQuest, heroes]);
 
   const validMoves = React.useMemo(() => {
     return validHeroMoveDestinations.map((d) => ({ x: d.x, y: d.y }));
@@ -199,8 +301,8 @@ export default function App() {
         const dx = Math.abs(m.x - activeHero.x);
         const dy = Math.abs(m.y - activeHero.y);
 
-        if (hasCrossbow) {
-          return dx + dy <= 5;
+        if (hasCrossbow && dx + dy > 1) {
+          return dx + dy <= 8 && hasLineOfSight(activeHero, m, activeQuest, 8);
         }
 
         // 8-directional melee adjacency: touches hero tile in any of the 8 directions!
@@ -215,12 +317,13 @@ export default function App() {
         return true;
       })
       .map((m) => m.id);
-  }, [hasActed, activeHero, isMorcarTurn, activeQuest.monsters, activeQuest.rooms, activeQuest.doors]);
+  }, [hasActed, activeHero, isMorcarTurn, activeQuest]);
 
   // Adjacent closed doors
   const adjacentDoors = React.useMemo(() => {
     return activeQuest.doors.filter((d) => {
       if (d.isOpen) return false;
+      if (d.isSecret && !d.revealed) return false;
       const dist = Math.abs(d.x - activeHero.x) + Math.abs(d.y - activeHero.y);
       return dist <= 1;
     });
@@ -243,7 +346,11 @@ export default function App() {
       !activeQuest.monsters.some((m) => !m.isDead && m.revealed && m.roomId === activeRoom.id)
   );
 
-  const canSearchTraps = Boolean(activeRoom ? !activeRoom.trapsSearched : true);
+  const canSearchTraps = Boolean(
+    !activeRoom ||
+      !activeRoom.trapsSearched ||
+      activeQuest.doors.some((d) => d.isSecret && !d.revealed)
+  );
 
   const canDisarmTrap = activeQuest.traps.some((t) => {
     if (!t.detected || t.sprung) return false;
@@ -275,7 +382,26 @@ export default function App() {
     [activeQuest.monsters]
   );
   const isDungeonCleared = livingMonstersCount === 0;
-  const areAllObjectivesComplete = isBossDefeated && isDungeonCleared;
+  const rescue = activeQuest.rescueTarget;
+  const isRescueComplete = Boolean(rescue && rescue.escaped);
+  // Objective depends on the mode: classic 1 = slay Verag, classic 2 = rescue
+  // Sir Ragnar, procedural = slay the boss (purging everything is a bonus).
+  const areAllObjectivesComplete =
+    activeQuest.objectiveKind === 'rescue' ? isRescueComplete : isBossDefeated;
+  const objectiveLabel =
+    activeQuest.objectiveKind === 'rescue'
+      ? rescue?.escaped
+        ? 'Sir Ragnar a salvo: ¡escapad!'
+        : rescue?.freed
+        ? 'Escoltad a Sir Ragnar a la escalera'
+        : 'Liberad a Sir Ragnar en las celdas'
+      : isBossDefeated
+      ? isDungeonCleared
+        ? 'Mazmorra purgada: ¡escapad!'
+        : 'Jefe derrotado: escapad (purgar da botín extra)'
+      : `Derrotad a ${bossName}`;
+  const activeHeroOnExit =
+    activeHero.x === activeQuest.exitPosition.x && activeHero.y === activeQuest.exitPosition.y;
 
   // Active skill node if unlocked for active hero
   const unlockedActiveSkill = React.useMemo(() => {
@@ -286,8 +412,9 @@ export default function App() {
       icon: activeSkillNode.icon,
       description: activeSkillNode.description,
       effect: activeSkillNode.activeEffect!,
+      usedThisQuest: Boolean(activeHero.activeSkillUsedThisQuest),
     };
-  }, [activeHero.skills]);
+  }, [activeHero.skills, activeHero.activeSkillUsedThisQuest]);
 
   // ACTION: Roll Movement Dice (2d6)
   const handleRollMovement = () => {
@@ -295,185 +422,229 @@ export default function App() {
 
     audio.playDiceRoll();
     const { die1, die2, total } = rollMovementDice();
-    const moveBonus = activeHero.activePerks.includes('elf_swift_step') ? 2 : 0;
-    const finalSteps = total + moveBonus;
+    const multiplier = activeHero.moveMultiplierNextRoll || 1;
+    const finalSteps = Math.max(2, total * multiplier + movementModifier(activeHero));
+    lastRollTotalRef.current = total;
 
+    if (multiplier > 1) {
+      setHeroes((prev) =>
+        prev.map((h) => (h.id === activeHero.id ? { ...h, moveMultiplierNextRoll: 1 } : h))
+      );
+    }
     setMovementRemaining(finalSteps);
     setHasRolledMovement(true);
     addLog(
-      `🎲 ${activeHero.name} lanza los dados de movimiento: [${die1}] + [${die2}] = ${finalSteps} casillas.`,
+      `🎲 ${activeHero.name} lanza los dados de movimiento: [${die1}] + [${die2}] = ${finalSteps} casillas.${multiplier > 1 ? ' ¡Viento Veloz!' : ''}`,
       'info'
     );
   };
 
-  // ACTION: Move to destination tile (supporting passing through allies!)
-  const handleTileClick = useCallback(
-    (x: number, y: number) => {
-      if (movementRemaining <= 0) return;
-
-      audio.playStep();
-
-      // Look up destination metadata (movement cost & allies traversed)
-      const moveDest = validHeroMoveDestinations.find((d) => d.x === x && d.y === y);
-      const stepCost = moveDest ? moveDest.cost : 1;
-
-      if (moveDest && moveDest.alliesPassed.length > 0) {
-        const allyNames = moveDest.alliesPassed.map((a) => a.name).join(' y ');
-        addLog(
-          `👣 ¡${activeHero.name} pasa por encima de ${allyNames} y avanza! (Gasta ${stepCost} movimientos)`,
-          'info'
-        );
+  // Free Sir Ragnar when a hero reaches him
+  const checkRescueFreed = useCallback(
+    (heroPos: { x: number; y: number }, quest: Quest): Quest => {
+      const r = quest.rescueTarget;
+      if (!r || r.freed || r.isDead || r.escaped) return quest;
+      const dist = Math.abs(r.x - heroPos.x) + Math.abs(r.y - heroPos.y);
+      if (dist <= 1) {
+        addLog(`⛓️‍💥 ¡Sir Ragnar ha sido liberado de sus cadenas! Escoltadlo hasta la escalera.`, 'loot');
+        audio.playFanfare();
+        return { ...quest, rescueTarget: { ...r, freed: true } };
       }
-
-      // Check if stepping on a trap
-      const trap = activeQuest.traps.find((t) => t.x === x && t.y === y && !t.sprung);
-      let hpDeduction = 0;
-
-      if (trap) {
-        audio.playTrap();
-        trap.sprung = true;
-        trap.detected = true;
-        hpDeduction = trap.damage;
-        addLog(`¡PELIGRO! ${activeHero.name} ha caído en una trampa de ${trap.type}! Sufre ${hpDeduction} daño.`, 'trap');
-      }
-
-      const isHeroDead = activeHero.bodyPoints - hpDeduction <= 0;
-      const updatedHero: Hero = {
-        ...activeHero,
-        x,
-        y,
-        bodyPoints: Math.max(0, activeHero.bodyPoints - hpDeduction),
-        isDead: isHeroDead,
-      };
-
-      const nextHeroesList = heroes.map((h) => (h.id === updatedHero.id ? updatedHero : h));
-      heroesRef.current = nextHeroesList;
-      setHeroes(nextHeroesList);
-      setMovementRemaining((prev) => Math.max(0, prev - stepCost));
-
-      if (updatedHero.isDead) {
-        audio.playDamage();
-        addLog(`💀 ¡${updatedHero.name} ha caído en una trampa mortal y ha perecido!`, 'danger');
-        const anyLiving = nextHeroesList.some((h) => !h.isDead && h.bodyPoints > 0);
-        if (!anyLiving) {
-          setOutcomeState({ isOpen: true, isVictory: false });
-          return;
-        }
-      } else if (x === activeQuest.exitPosition.x && y === activeQuest.exitPosition.y) {
-        const currentLivingBoss = activeQuest.monsters.find((m) => m.isBoss && !m.isDead);
-        const currentRemainingMonsters = activeQuest.monsters.filter((m) => !m.isDead);
-
-        if (!currentLivingBoss && currentRemainingMonsters.length === 0) {
-          audio.playFanfare();
-          addLog(`🏆 ¡VICTORIA TOTAL! ¡${updatedHero.name} y los héroes escapan triunfantes por las escaleras habiendo aniquilado al Jefe y purgado todos los monstruos de la mazmorra!`, 'loot');
-          setHeroes((prev) =>
-            prev.map((h) =>
-              h.isDead
-                ? h
-                : {
-                    ...h,
-                    gold: h.gold + activeQuest.rewardGold,
-                    skillPoints: h.skillPoints + activeQuest.rewardSkillPoints,
-                  }
-            )
-          );
-          setOutcomeState({ isOpen: true, isVictory: true });
-        } else {
-          audio.playBlock();
-          if (currentLivingBoss && currentRemainingMonsters.length > 1) {
-            addLog(
-              `⚠️ Las escaleras de salida están selladas por la magia de Morcar. Objetivos obligatorios: 1) Derrotar al Jefe (${currentLivingBoss.name}) [Pendiente], 2) Limpiar la mazmorra (${currentRemainingMonsters.length} monstruos restantes).`,
-              'danger'
-            );
-          } else if (currentLivingBoss) {
-            addLog(
-              `⚠️ Las escaleras de salida están bloqueadas. ¡Debes encontrar y destruir al Jefe (${currentLivingBoss.name}) antes de poder escapar!`,
-              'danger'
-            );
-          } else {
-            addLog(
-              `⚠️ Las escaleras están selladas. Has derrotado al Jefe, pero aún quedan ${currentRemainingMonsters.length} monstruo(s) acechando en la mazmorra. ¡Debéis purgar el escenario por completo!`,
-              'danger'
-            );
-          }
-        }
-      }
+      return quest;
     },
-    [movementRemaining, validHeroMoveDestinations, activeQuest, activeHero, addLog]
+    [addLog]
   );
 
-  // Directional move (for Arrow keys, WASD, and D-Pad with ally pass-through!)
+  // Escape / flee through the stairs (explicit action, not by stepping on it)
+  const handleEscape = useCallback(() => {
+    if (outcomeState.isOpen) return;
+    const victory = areAllObjectivesComplete;
+    if (!outcomeRewardAppliedRef.current) {
+      outcomeRewardAppliedRef.current = true;
+      if (victory) {
+        const purgeBonus = activeQuest.mode === 'procedural' && isDungeonCleared;
+        const goldReward = activeQuest.rewardGold + (purgeBonus ? 50 : 0);
+        const skillReward = activeQuest.rewardSkillPoints + (purgeBonus ? 1 : 0);
+        setHeroes((prev) =>
+          prev.map((h) =>
+            h.isDead
+              ? h
+              : { ...h, gold: h.gold + goldReward, skillPoints: h.skillPoints + skillReward, escaped: true }
+          )
+        );
+        if (activeQuest.mode === 'classic') {
+          setCompletedQuests((prev) =>
+            prev.includes(activeQuest.id) ? prev : [...prev, activeQuest.id]
+          );
+        }
+        addLog(
+          `🏆 ¡VICTORIA! Los héroes escapan por la escalera. +${goldReward}🪙 y +${skillReward}💎 PH por héroe.${purgeBonus ? ' (incluye botín por purgar la mazmorra)' : ''}`,
+          'loot'
+        );
+      } else {
+        addLog(`🏃 Los héroes huyen por la escalera sin cumplir el objetivo. Sin recompensa de misión.`, 'danger');
+      }
+    }
+    audio.playFanfare();
+    setOutcomeState({ isOpen: true, isVictory: victory, isEscape: !victory });
+  }, [outcomeState.isOpen, areAllObjectivesComplete, activeQuest, isDungeonCleared, addLog]);
+
+  // ACTION: Walk to a destination tile, step by step along the BFS path.
+  // Traps trigger on every tile crossed; a trap stops the movement.
+  const handleTileClick = useCallback(
+    (x: number, y: number) => {
+      if (movementRemaining <= 0 || isAnimatingMove) return;
+      const dest = validHeroMoveDestinations.find((d) => d.x === x && d.y === y);
+      if (!dest || dest.path.length === 0) return;
+
+      const heroId = activeHero.id;
+      const path = dest.path;
+      let stepIdx = 0;
+      let questNow = activeQuest;
+      let heroNow: Hero = { ...activeHero };
+      setIsAnimatingMove(true);
+
+      const finish = (stepsUsed: number, stoppedByTrap: boolean) => {
+        setIsAnimatingMove(false);
+        setMovementRemaining((prev) => (stoppedByTrap ? 0 : Math.max(0, prev - stepsUsed)));
+        // Veil / pass-through-rock are spent once the hero moves
+        if (heroNow.veilOfMist || heroNow.passThroughRock) {
+          heroNow = { ...heroNow, veilOfMist: false, passThroughRock: false };
+          const list = heroesRef.current.map((h) => (h.id === heroId ? heroNow : h));
+          heroesRef.current = list;
+          setHeroes(list);
+        }
+        if (
+          heroNow.x === questNow.exitPosition.x &&
+          heroNow.y === questNow.exitPosition.y &&
+          !heroNow.isDead
+        ) {
+          addLog(
+            areAllObjectivesComplete
+              ? `🪜 ${heroNow.name} está en la escalera. Pulsa ESCAPAR para salir con la victoria.`
+              : `🪜 ${heroNow.name} está en la escalera. Podéis HUIR sin recompensa o seguir con el objetivo.`,
+            'info'
+          );
+        }
+      };
+
+      const step = () => {
+        if (stepIdx >= path.length) {
+          finish(path.length, false);
+          return;
+        }
+        const tile = path[stepIdx];
+        stepIdx++;
+        audio.playStep();
+
+        // Entering a room through rock/door reveals it and its monsters
+        const room = questNow.rooms.find(
+          (r) => tile.x >= r.x && tile.x < r.x + r.w && tile.y >= r.y && tile.y < r.y + r.h
+        );
+        if (room && !room.revealed) {
+          questNow = {
+            ...questNow,
+            rooms: questNow.rooms.map((r) => (r.id === room.id ? { ...r, revealed: true } : r)),
+            monsters: questNow.monsters.map((m) =>
+              m.roomId === room.id ? { ...m, revealed: true } : m
+            ),
+          };
+          addLog(`👁️ ${heroNow.name} irrumpe en ${room.name}.`, 'danger');
+        }
+
+        const trap = questNow.traps.find((t) => t.x === tile.x && t.y === tile.y && !t.sprung);
+        let hpDeduction = 0;
+        if (trap) {
+          audio.playTrap();
+          questNow = {
+            ...questNow,
+            traps: questNow.traps.map((t) =>
+              t.id === trap.id ? { ...t, sprung: true, detected: true } : t
+            ),
+          };
+          hpDeduction = trap.damage;
+          addLog(
+            `¡PELIGRO! ${heroNow.name} pisa una trampa de ${trap.type === 'pit' ? 'foso' : trap.type === 'spear' ? 'lanzas' : 'roca'} y sufre ${hpDeduction} daño. Su movimiento se detiene.`,
+            'trap'
+          );
+        }
+
+        heroNow = {
+          ...heroNow,
+          x: tile.x,
+          y: tile.y,
+          bodyPoints: Math.max(0, heroNow.bodyPoints - hpDeduction),
+          isDead: heroNow.bodyPoints - hpDeduction <= 0,
+          defenseBonusUntilWounded:
+            hpDeduction > 0 ? 0 : heroNow.defenseBonusUntilWounded,
+        };
+        questNow = checkRescueFreed(tile, questNow);
+        setActiveQuest(questNow);
+        const list = heroesRef.current.map((h) => (h.id === heroId ? heroNow : h));
+        heroesRef.current = list;
+        setHeroes(list);
+
+        if (heroNow.isDead) {
+          audio.playDamage();
+          addLog(`💀 ¡${heroNow.name} ha perecido!`, 'danger');
+          setIsAnimatingMove(false);
+          setMovementRemaining(0);
+          if (!list.some((h) => !h.isDead && h.bodyPoints > 0)) {
+            setOutcomeState({ isOpen: true, isVictory: false });
+          }
+          return;
+        }
+        if (trap) {
+          finish(stepIdx, true);
+          return;
+        }
+        setTimeout(step, path.length > 4 ? 110 : 150);
+      };
+      step();
+    },
+    [movementRemaining, isAnimatingMove, validHeroMoveDestinations, activeQuest, activeHero, addLog, checkRescueFreed, areAllObjectivesComplete]
+  );
+
+  // Directional move (Arrow keys, WASD, D-Pad): one step, or leap over allies
   const handleDirectionalMove = useCallback(
     (dir: 'up' | 'down' | 'left' | 'right') => {
-      if (movementRemaining <= 0 || activeHero.isDead || isMorcarTurn) return;
-
-      let dx = 0;
-      let dy = 0;
-      if (dir === 'up') dy = -1;
-      else if (dir === 'down') dy = 1;
-      else if (dir === 'left') dx = -1;
-      else if (dir === 'right') dx = 1;
-
+      if (movementRemaining <= 0 || activeHero.isDead || isMorcarTurn || isAnimatingMove) return;
+      const dx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
+      const dy = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
       const targetX = activeHero.x + dx;
       const targetY = activeHero.y + dy;
 
-      // 1. Direct 1-step move to adjacent empty tile
       if (validHeroMoveDestinations.some((d) => d.x === targetX && d.y === targetY)) {
         handleTileClick(targetX, targetY);
         return;
       }
-
-      // 2. Check if an ally is occupying the immediate adjacent square
+      // Ally in the way: land on the first free tile beyond them in this line
       const allyInPath = heroes.find(
         (h) => !h.isDead && h.id !== activeHero.id && h.x === targetX && h.y === targetY
       );
-
       if (allyInPath) {
-        // Look ahead 2, 3, or 4 steps in this direction for an empty valid destination
-        let leapDest: { x: number; y: number } | null = null;
-        for (let step = 2; step <= 4; step++) {
-          const testX = activeHero.x + step * dx;
-          const testY = activeHero.y + step * dy;
-          if (validHeroMoveDestinations.some((d) => d.x === testX && d.y === testY)) {
-            leapDest = { x: testX, y: testY };
-            break;
+        for (let stepN = 2; stepN <= movementRemaining; stepN++) {
+          const tx = activeHero.x + stepN * dx;
+          const ty = activeHero.y + stepN * dy;
+          const dest = validHeroMoveDestinations.find((d) => d.x === tx && d.y === ty);
+          if (dest && dest.path.some((pt) => pt.x === targetX && pt.y === targetY)) {
+            handleTileClick(tx, ty);
+            return;
           }
         }
-
-        if (leapDest) {
-          handleTileClick(leapDest.x, leapDest.y);
-          return;
-        } else {
-          if (movementRemaining < 2) {
-            addLog(
-              `⚠️ Te faltan puntos de movimiento (${movementRemaining} restante) para rebasar a ${allyInPath.name}. ¡No puedes detenerte en su casilla!`,
-              'danger'
-            );
-          } else {
-            addLog(
-              `⚠️ El paso tras ${allyInPath.name} está bloqueado por un muro, puerta cerrada o monstruo.`,
-              'danger'
-            );
-          }
-          audio.playBlock();
-          return;
-        }
-      }
-
-      // 3. Check if blocked by a monster (HeroQuest: monsters CANNOT be passed through!)
-      const monsterAtTile = activeQuest.monsters.find(
-        (m) => !m.isDead && m.revealed && m.x === targetX && m.y === targetY
-      );
-      if (monsterAtTile) {
-        addLog(`⚠️ No puedes atravesar a ${monsterAtTile.name} ni ocupar su casilla.`, 'danger');
+        addLog(`⚠️ No puedes detenerte en la casilla de ${allyInPath.name} ni rebasarla ahora.`, 'danger');
         audio.playBlock();
         return;
       }
-
-      // 4. Other solid obstacles (walls, closed doors)
+      const monsterAtTile = activeQuest.monsters.find(
+        (m) => !m.isDead && m.revealed && m.x === targetX && m.y === targetY
+      );
+      if (monsterAtTile && !activeHero.veilOfMist) {
+        addLog(`⚠️ No puedes atravesar a ${monsterAtTile.name}.`, 'danger');
+      }
       audio.playBlock();
     },
-    [movementRemaining, activeHero, isMorcarTurn, validHeroMoveDestinations, heroes, activeQuest.monsters, handleTileClick, addLog]
+    [movementRemaining, activeHero, isMorcarTurn, isAnimatingMove, validHeroMoveDestinations, heroes, activeQuest.monsters, handleTileClick, addLog]
   );
 
   // Keyboard navigation listener (Arrow keys and WASD)
@@ -558,8 +729,8 @@ export default function App() {
   const handleFurnitureClick = (furn: Furniture) => {
     audio.playLoot();
 
-    const goldFound = furn.goldLoot || 20;
-    const bonusPct = activeHero.activePerks.includes('dwarf_gold_greed') ? 0.5 : 0;
+    const goldFound = furn.goldLoot || 0;
+    const bonusPct = hasSkill(activeHero, 'dwarf_gold_greed') ? 0.5 : 0;
     const finalGold = Math.round(goldFound * (1 + bonusPct));
 
     const updatedFurn = activeQuest.furniture.map((f) => (f.id === furn.id ? { ...f, searched: true } : f));
@@ -567,12 +738,16 @@ export default function App() {
     const updatedHero: Hero = {
       ...activeHero,
       gold: activeHero.gold + finalGold,
+      inventory: furn.itemLoot ? [...activeHero.inventory, furn.itemLoot] : activeHero.inventory,
     };
 
     setActiveQuest((prev) => ({ ...prev, furniture: updatedFurn }));
     setHeroes((prev) => prev.map((h) => (h.id === updatedHero.id ? updatedHero : h)));
 
-    addLog(`📦 ${activeHero.name} abre el ${furn.name} y encuentra ${finalGold} monedas de oro!`, 'loot');
+    addLog(
+      `📦 ${activeHero.name} registra el ${furn.name}${finalGold ? ` y encuentra ${finalGold} monedas de oro` : ''}${furn.itemLoot ? ` y un objeto: ${furn.itemLoot.name}` : ''}.`,
+      'loot'
+    );
   };
 
   // ACTION: Search Adjacent Furniture from button
@@ -585,6 +760,15 @@ export default function App() {
   // ACTION: Trigger Unlocked Active Special Skill
   const handleUseActiveSkill = () => {
     if (hasActed || activeHero.isDead || !unlockedActiveSkill) return;
+    if (unlockedActiveSkill.usedThisQuest) {
+      audio.playBlock();
+      addLog(`⚠️ ${unlockedActiveSkill.name} ya se usó en esta misión (1 uso por misión).`, 'info');
+      return;
+    }
+    const markUsed = () =>
+      setHeroes((prev) =>
+        prev.map((h) => (h.id === activeHero.id ? { ...h, activeSkillUsedThisQuest: true } : h))
+      );
 
     if (unlockedActiveSkill.effect === 'whirlwind_attack') {
       // Barbarian: strikes all adjacent monsters
@@ -603,17 +787,20 @@ export default function App() {
 
       audio.playFanfare();
       setHasActed(true);
+      markUsed();
       addLog(`🌪️ ¡${activeHero.name} desata el Golpe Circular Torbellino barriendo con su acero!`, 'combat');
 
       const updatedMonsters = activeQuest.monsters.map((m) => {
         if (adjacentMonsters.some((adj) => adj.id === m.id)) {
-          const newHp = Math.max(0, m.bodyPoints - 2);
+          const def = rollCombatDice(m.asleep ? 0 : m.defendDice);
+          const dmg = Math.max(0, 2 - def.blackShields);
+          const newHp = Math.max(0, m.bodyPoints - dmg);
           return { ...m, bodyPoints: newHp, isDead: newHp <= 0 };
         }
         return m;
       });
       setActiveQuest((prev) => ({ ...prev, monsters: updatedMonsters }));
-      addLog(`⚔️ ¡El Torbellino hiere a ${adjacentMonsters.length} enemigos infligiendo 2 de daño a cada uno!`, 'combat');
+      addLog(`⚔️ ¡El Torbellino barre a ${adjacentMonsters.length} enemigos (2 calaveras, defienden con escudos negros)!`, 'combat');
     } else if (unlockedActiveSkill.effect === 'shatter_blow') {
       // Dwarf: Impacto demoledor
       const adjacentMonsters = activeQuest.monsters.filter((m) => {
@@ -632,6 +819,7 @@ export default function App() {
       const target = adjacentMonsters[0];
       audio.playFanfare();
       setHasActed(true);
+      markUsed();
       const newHp = Math.max(0, target.bodyPoints - 3);
       const updatedMonsters = activeQuest.monsters.map((m) =>
         m.id === target.id ? { ...m, bodyPoints: newHp, isDead: newHp <= 0 } : m
@@ -649,7 +837,7 @@ export default function App() {
       audio.playSpell();
       setHasActed(true);
       const updatedSpells = activeHero.spells.map((s) => (s.id === spentSpell.id ? { ...s, isUsed: false } : s));
-      const updatedHero = { ...activeHero, spells: updatedSpells };
+      const updatedHero = { ...activeHero, spells: updatedSpells, activeSkillUsedThisQuest: true };
       setHeroes((prev) => prev.map((h) => (h.id === updatedHero.id ? updatedHero : h)));
       addLog(`🍃 ¡${activeHero.name} canaliza la Armonía Silvana y recarga el hechizo: ${spentSpell.name}!`, 'spell');
     } else if (unlockedActiveSkill.effect === 'arcane_nova') {
@@ -668,9 +856,12 @@ export default function App() {
       }
       audio.playSpell();
       setHasActed(true);
+      markUsed();
       const updatedMonsters = activeQuest.monsters.map((m) => {
         if (m.roomId === currentRoom.id && !m.isDead) {
-          const newHp = Math.max(0, m.bodyPoints - 2);
+          const def = rollCombatDice(m.asleep ? 0 : m.defendDice);
+          const dmg = Math.max(0, 2 - def.blackShields);
+          const newHp = Math.max(0, m.bodyPoints - dmg);
           return { ...m, bodyPoints: newHp, isDead: newHp <= 0 };
         }
         return m;
@@ -697,7 +888,10 @@ export default function App() {
     const dx = Math.abs(monster.x - activeHero.x);
     const dy = Math.abs(monster.y - activeHero.y);
     const isAdjacent = dx <= 1 && dy <= 1 && (dx + dy > 0);
-    const inRange = hasCrossbow ? dx + dy <= 5 : isAdjacent;
+    const rangedShot = hasCrossbow && !isAdjacent;
+    const inRange = isAdjacent
+      ? canCrossBoundary(activeHero.x, activeHero.y, monster.x, monster.y, activeQuest.rooms, activeQuest.doors)
+      : rangedShot && dx + dy <= 8 && hasLineOfSight(activeHero, monster, activeQuest, 8);
 
     if (!inRange) {
       audio.playBlock();
@@ -721,18 +915,25 @@ export default function App() {
     }
 
     // Roll Combat Dice for Hero and Monster
-    const attackerRoll = rollCombatDice(activeHero.attackDice);
-    const defenderRoll = rollCombatDice(monster.defendDice);
+    const atkDice = effectiveAttackDice(activeHero, rangedShot);
+    const attackerRoll = rollCombatDice(atkDice);
+    const defenderRoll = rollCombatDice(monster.asleep ? 0 : monster.defendDice);
 
     const hits = attackerRoll.skulls;
-    // Monsters defend ONLY with Black Shields
-    const blocks = defenderRoll.blackShields;
+    // Monsters defend ONLY with Black Shields. Postura de Roca: with 2+ skulls they cannot block.
+    const blocks =
+      hasSkill(activeHero, 'dwarf_stone_stance') && hits >= 2 ? 0 : defenderRoll.blackShields;
     const damage = Math.max(0, hits - blocks);
+    if (activeHero.attackBonusNextAttack) {
+      setHeroes((prev) =>
+        prev.map((h) => (h.id === activeHero.id ? { ...h, attackBonusNextAttack: 0 } : h))
+      );
+    }
 
     setCombatState({
       attackerName: activeHero.name,
       attackerType: 'hero',
-      attackerAttackDice: activeHero.attackDice,
+      attackerAttackDice: atkDice,
       defenderName: monster.name,
       defenderType: 'monster',
       defenderDefendDice: monster.defendDice,
@@ -799,6 +1000,39 @@ export default function App() {
 
   // Finish Morcar's turn cleanly and advance to the first living hero with fresh action & move state
   const finishMorcarTurn = useCallback((overrideHeroes?: Hero[]) => {
+    // Sir Ragnar makes for the stairs at the end of each round once freed
+    const r = activeQuest.rescueTarget;
+    if (r && r.freed && !r.isDead && !r.escaped) {
+      const occupants = [
+        ...heroesRef.current.filter((h) => !h.isDead).map((h) => ({ x: h.x, y: h.y })),
+        ...activeQuest.monsters.filter((m) => !m.isDead && m.revealed).map((m) => ({ x: m.x, y: m.y })),
+      ];
+      const path = findBFSPath(
+        { x: r.x, y: r.y },
+        (pt) => pt.x === activeQuest.exitPosition.x && pt.y === activeQuest.exitPosition.y,
+        activeQuest,
+        occupants,
+        40
+      );
+      if (path.length > 0) {
+        const steps = path.slice(0, 6);
+        const dest = steps[steps.length - 1];
+        const escaped =
+          dest.x === activeQuest.exitPosition.x && dest.y === activeQuest.exitPosition.y;
+        setActiveQuest((prev) => ({
+          ...prev,
+          rescueTarget: prev.rescueTarget
+            ? { ...prev.rescueTarget, x: dest.x, y: dest.y, escaped }
+            : prev.rescueTarget,
+        }));
+        addLog(
+          escaped
+            ? `🏆 ¡Sir Ragnar ha llegado a la escalera y está a salvo! Escapad vosotros también.`
+            : `🛡️ Sir Ragnar avanza ${steps.length} casillas hacia la escalera.`,
+          escaped ? 'loot' : 'info'
+        );
+      }
+    }
     isMorcarProcessing.current = false;
     setActiveActorOverride(null);
     setPendingMonsterQueue([]);
@@ -819,7 +1053,7 @@ export default function App() {
     setHasActed(false);
     aiVisitedThisTurn.current.clear();
     addLog(`✨ NUEVA RONDA: Comienza el turno de ${listToCheck[firstLivingIndex].name}.`, 'turn');
-  }, [addLog]);
+  }, [addLog, activeQuest]);
 
   // Execute next monster attack in Morcar's sequence:
   const executeNextMonsterAttack = useCallback(
@@ -849,7 +1083,9 @@ export default function App() {
 
         if (livingAdjacent.length > 0) {
           nextMonster = freshMonster;
-          targetHero = livingAdjacent[0];
+          targetHero = [...livingAdjacent].sort(
+            (a, b) => a.bodyPoints - b.bodyPoints || effectiveDefendDice(a) - effectiveDefendDice(b)
+          )[0];
           remainingQueue = queue.slice(i + 1);
           break;
         }
@@ -864,8 +1100,8 @@ export default function App() {
       }
 
       // Roll fresh combat dice at attack execution time with targetHero's current HP!
-      const atkRoll = rollCombatDice(nextMonster.attackDice);
-      const defRoll = rollCombatDice(targetHero.defendDice);
+      const atkRoll = rollCombatDice(nextMonster.attackDice + (nextMonster.attackBonus || 0));
+      const defRoll = rollCombatDice(effectiveDefendDice(targetHero));
       const hits = atkRoll.skulls;
       const blocks = defRoll.whiteShields;
       const dmg = Math.max(0, hits - blocks);
@@ -876,10 +1112,10 @@ export default function App() {
       setCombatState({
         attackerName: nextMonster.name,
         attackerType: 'monster',
-        attackerAttackDice: nextMonster.attackDice,
+        attackerAttackDice: nextMonster.attackDice + (nextMonster.attackBonus || 0),
         defenderName: targetHero.name,
         defenderType: 'hero',
-        defenderDefendDice: targetHero.defendDice,
+        defenderDefendDice: effectiveDefendDice(targetHero),
         defenderBodyPoints: targetHero.bodyPoints,
         attackerRoll: atkRoll,
         defenderRoll: defRoll,
@@ -930,7 +1166,7 @@ export default function App() {
               );
             } else {
               addLog(
-                `⚡ ¡EL JEFE SUPREMO ${monster.name.toUpperCase()} HA CAÍDO! Gana +${monster.bountyGold}🪙 y +${monster.bountyExp}💎 PH. Aún quedan ${otherMonstersRemaining} monstruos acechando. ¡Debéis eliminarlos a todos para desbloquear la salida!`,
+                `⚡ ¡EL JEFE SUPREMO ${monster.name.toUpperCase()} HA CAÍDO! Gana +${monster.bountyGold}🪙 y +${monster.bountyExp}💎 PH. La salida está libre; purgar los ${otherMonstersRemaining} monstruos restantes da botín extra.`,
                 'combat'
               );
             }
@@ -964,12 +1200,27 @@ export default function App() {
       let updatedHeroesList = heroes;
 
       if (hero) {
-        const remainingHp = Math.max(0, hero.bodyPoints - damageDealt);
+        let finalDamage = damageDealt;
+        let mindLeft = hero.mindPoints;
+        let mirageUsed = hero.mirageUsedThisQuest;
+        if (finalDamage > 0 && hasSkill(hero, 'elf_mirage') && !mirageUsed) {
+          finalDamage = 0;
+          mirageUsed = true;
+          addLog(`✨ ¡Danza del Espejismo! ${hero.name} esquiva por completo el golpe.`, 'spell');
+        } else if (finalDamage > 0 && hasSkill(hero, 'wiz_mana_shield') && mindLeft > 0) {
+          finalDamage -= 1;
+          mindLeft -= 1;
+          addLog(`🛡️ Escudo de Maná: ${hero.name} consume 1 Punto de Mente y anula 1 herida.`, 'spell');
+        }
+        const remainingHp = Math.max(0, hero.bodyPoints - finalDamage);
         const isDead = remainingHp <= 0;
 
         const updatedHero: Hero = {
           ...hero,
           bodyPoints: remainingHp,
+          mindPoints: mindLeft,
+          mirageUsedThisQuest: mirageUsed,
+          defenseBonusUntilWounded: finalDamage > 0 ? 0 : hero.defenseBonusUntilWounded,
           isDead,
         };
 
@@ -991,7 +1242,7 @@ export default function App() {
             return;
           }
         } else {
-          addLog(`🛡️ ${attackerName} hiere a ${hero.name} infligiendo ${damageDealt} de daño.`, 'combat');
+          addLog(`🛡️ ${attackerName} hiere a ${hero.name} infligiendo ${Math.max(0, hero.bodyPoints - remainingHp)} de daño.`, 'combat');
         }
       }
 
@@ -1118,19 +1369,32 @@ export default function App() {
       return t;
     });
 
-    if (activeRoom) {
-      const updatedRooms = activeQuest.rooms.map((r) =>
-        r.id === activeRoom.id ? { ...r, trapsSearched: true } : r
-      );
-      setActiveQuest((prev) => ({ ...prev, rooms: updatedRooms, traps: updatedTraps }));
-    } else {
-      setActiveQuest((prev) => ({ ...prev, traps: updatedTraps }));
-    }
+    let secretFound = 0;
+    const updatedDoors = activeQuest.doors.map((d) => {
+      if (!d.isSecret || d.revealed) return d;
+      const near =
+        Math.abs(d.tileA.x - activeHero.x) + Math.abs(d.tileA.y - activeHero.y) <= 4 ||
+        Math.abs(d.tileB.x - activeHero.x) + Math.abs(d.tileB.y - activeHero.y) <= 4;
+      if (near) {
+        secretFound++;
+        return { ...d, revealed: true };
+      }
+      return d;
+    });
+
+    const updatedRooms = activeRoom
+      ? activeQuest.rooms.map((r) => (r.id === activeRoom.id ? { ...r, trapsSearched: true } : r))
+      : activeQuest.rooms;
+    setActiveQuest((prev) => ({ ...prev, rooms: updatedRooms, traps: updatedTraps, doors: updatedDoors }));
 
     if (foundCount > 0) {
       addLog(`⚠️ ¡${activeHero.name} detecta con pericia ${foundCount} trampa(s) mortal(es)!`, 'trap');
-    } else {
-      addLog(`🔍 ${activeHero.name} inspecciona las losas: No hay trampas perceptibles.`, 'info');
+    }
+    if (secretFound > 0) {
+      addLog(`🚪 ¡${activeHero.name} descubre una PUERTA SECRETA en el muro!`, 'loot');
+    }
+    if (foundCount === 0 && secretFound === 0) {
+      addLog(`🔍 ${activeHero.name} inspecciona las losas: ni trampas ni puertas secretas.`, 'info');
     }
 
     setHasActed(true);
@@ -1209,49 +1473,141 @@ export default function App() {
     setHasActed(true);
   };
 
-  // ACTION: Cast Elemental Spell
+  // ACTION: Cast Elemental Spell — every spell does what its card says
   const handleCastSpell = (spell: Spell, targetId: string, targetType: 'monster' | 'hero') => {
-    const updatedSpells = activeHero.spells.map((s) => (s.id === spell.id ? { ...s, isUsed: true } : s));
-    const updatedHero: Hero = { ...activeHero, spells: updatedSpells };
-    setHeroes((prev) => prev.map((h) => (h.id === updatedHero.id ? updatedHero : h)));
+    const caster = activeHero;
+    const markUsed = (list: Hero[]) =>
+      list.map((h) =>
+        h.id === caster.id
+          ? { ...h, spells: h.spells.map((sp) => (sp.id === spell.id ? { ...sp, isUsed: true } : sp)) }
+          : h
+      );
+
+    const damageMonster = (monster: Monster, hits: number, label: string) => {
+      const def = rollCombatDice(monster.asleep ? 0 : monster.defendDice);
+      let dmg = Math.max(0, hits - def.blackShields);
+      if (hasSkill(caster, 'wiz_elemental_mastery')) dmg += 1;
+      const newHp = Math.max(0, monster.bodyPoints - dmg);
+      const isDead = newHp <= 0;
+      setActiveQuest((prev) => ({
+        ...prev,
+        monsters: prev.monsters.map((m) =>
+          m.id === monster.id ? { ...m, bodyPoints: newHp, isDead } : m
+        ),
+      }));
+      if (isDead) {
+        audio.playFanfare();
+        setHeroes((prev) =>
+          markUsed(prev).map((h) =>
+            h.id === caster.id
+              ? { ...h, gold: h.gold + monster.bountyGold, skillPoints: h.skillPoints + monster.bountyExp }
+              : h
+          )
+        );
+        addLog(
+          `🔥 ¡${label} destruye a ${monster.name}! +${monster.bountyGold}🪙 +${monster.bountyExp}💎 PH.${monster.isBoss ? ' ¡El jefe ha caído: la salida está libre!' : ''}`,
+          'spell'
+        );
+      } else {
+        setHeroes((prev) => markUsed(prev));
+        addLog(
+          `🔥 ${label} golpea a ${monster.name}: ${hits} calavera(s), bloquea ${def.blackShields} con escudos negros, sufre ${dmg} daño (${newHp} PV).`,
+          'spell'
+        );
+      }
+    };
 
     if (spell.effectType === 'heal') {
       const ally = heroes.find((h) => h.id === targetId);
       if (ally) {
         const healed = Math.min(ally.maxBodyPoints, ally.bodyPoints + spell.value);
-        setHeroes((prev) => prev.map((h) => (h.id === targetId ? { ...h, bodyPoints: healed } : h)));
-        addLog(`✨ ¡${activeHero.name} lanza ${spell.name} curando ${spell.value} PV a ${ally.name}!`, 'spell');
+        setHeroes((prev) =>
+          markUsed(prev).map((h) => (h.id === targetId ? { ...h, bodyPoints: healed } : h))
+        );
+        addLog(`✨ ¡${caster.name} lanza ${spell.name} y cura a ${ally.name} hasta ${healed} PV!`, 'spell');
       }
     } else if (spell.effectType === 'damage') {
       const monster = activeQuest.monsters.find((m) => m.id === targetId);
+      if (monster) damageMonster(monster, spell.value, spell.name);
+    } else if (spell.effectType === 'genie') {
+      const monster = activeQuest.monsters.find((m) => m.id === targetId);
       if (monster) {
-        const newHp = monster.bodyPoints - spell.value;
-        const isDead = newHp <= 0;
-        setActiveQuest((prev) => ({
-          ...prev,
-          monsters: prev.monsters.map((m) => (m.id === targetId ? { ...m, bodyPoints: newHp, isDead } : m)),
-        }));
-        if (isDead) {
-          addLog(`🔥 ¡El conjuro ${spell.name} calcina y destruye a ${monster.name}!`, 'spell');
-          if (monster.isBoss) {
-            setOutcomeState({ isOpen: true, isVictory: true });
-          }
-        } else {
-          addLog(`🔥 ${spell.name} golpea a ${monster.name} causando ${spell.value} puntos de daño!`, 'spell');
-        }
+        const roll = rollCombatDice(5);
+        addLog(`🧞 ¡El Genio ataca a ${monster.name} con 5 dados: ${roll.skulls} calavera(s)!`, 'spell');
+        damageMonster(monster, roll.skulls, 'El Genio');
+      }
+    } else if (spell.effectType === 'buff_attack') {
+      const ally = heroes.find((h) => h.id === targetId);
+      if (ally) {
+        setHeroes((prev) =>
+          markUsed(prev).map((h) =>
+            h.id === targetId
+              ? { ...h, attackBonusNextAttack: (h.attackBonusNextAttack || 0) + spell.value }
+              : h
+          )
+        );
+        addLog(`🦁 ¡Valor! ${ally.name} gana +${spell.value} dados de ataque en su próximo golpe.`, 'spell');
       }
     } else if (spell.effectType === 'buff_defense') {
       const ally = heroes.find((h) => h.id === targetId);
       if (ally) {
         setHeroes((prev) =>
-          prev.map((h) => (h.id === targetId ? { ...h, defendDice: h.defendDice + 1 } : h))
+          markUsed(prev).map((h) =>
+            h.id === targetId ? { ...h, defenseBonusUntilWounded: spell.value } : h
+          )
         );
-        addLog(`🪨 ¡${activeHero.name} otorga ${spell.name} (+1 Dado Def) a ${ally.name}!`, 'spell');
+        addLog(`🪨 Piel de Roca: ${ally.name} gana +${spell.value} dado de defensa hasta recibir una herida.`, 'spell');
+      }
+    } else if (spell.effectType === 'veil') {
+      const ally = heroes.find((h) => h.id === targetId);
+      if (ally) {
+        setHeroes((prev) =>
+          markUsed(prev).map((h) => (h.id === targetId ? { ...h, veilOfMist: true } : h))
+        );
+        addLog(`🌫️ Velo de Niebla: ${ally.name} podrá atravesar monstruos en su próximo movimiento.`, 'spell');
+      }
+    } else if (spell.effectType === 'buff_move') {
+      const ally = heroes.find((h) => h.id === targetId);
+      if (ally) {
+        const alreadyRolled = ally.id === caster.id && hasRolledMovement;
+        setHeroes((prev) =>
+          markUsed(prev).map((h) =>
+            h.id === targetId && !alreadyRolled ? { ...h, moveMultiplierNextRoll: 2 } : h
+          )
+        );
+        if (alreadyRolled) {
+          setMovementRemaining((prev) => prev + lastRollTotalRef.current);
+          addLog(`💨 Viento Veloz: ${ally.name} gana ${lastRollTotalRef.current} casillas extra ahora mismo.`, 'spell');
+        } else {
+          addLog(`💨 Viento Veloz: ${ally.name} duplicará su próxima tirada de movimiento.`, 'spell');
+        }
+      }
+    } else if (spell.effectType === 'pass_rock') {
+      const ally = heroes.find((h) => h.id === targetId);
+      if (ally) {
+        setHeroes((prev) =>
+          markUsed(prev).map((h) => (h.id === targetId ? { ...h, passThroughRock: true } : h))
+        );
+        addLog(`🪨 Atravesar la Roca: ${ally.name} puede cruzar muros en su próximo movimiento.`, 'spell');
       }
     } else if (spell.effectType === 'sleep' || spell.effectType === 'tempest') {
       const monster = activeQuest.monsters.find((m) => m.id === targetId);
       if (monster) {
-        addLog(`💤 ¡${monster.name} queda sumido en letargo mágico por ${spell.name}!`, 'spell');
+        setHeroes((prev) => markUsed(prev));
+        setActiveQuest((prev) => ({
+          ...prev,
+          monsters: prev.monsters.map((m) =>
+            m.id === targetId
+              ? { ...m, stunnedTurns: 1, asleep: spell.effectType === 'sleep' }
+              : m
+          ),
+        }));
+        addLog(
+          spell.effectType === 'sleep'
+            ? `💤 ¡${monster.name} cae dormido: pierde su turno y no puede defenderse!`
+            : `🌪️ ¡La Tempestad aturde a ${monster.name}: pierde su próximo turno!`,
+          'spell'
+        );
       }
     }
 
@@ -1333,6 +1689,66 @@ export default function App() {
         return;
       }
 
+      // Stunned/asleep monsters lose this turn
+      if ((currentMonster.stunnedTurns || 0) > 0) {
+        addLog(
+          currentMonster.asleep
+            ? `💤 ${currentMonster.name} sigue dormido y pierde su turno.`
+            : `🌪️ ${currentMonster.name} está aturdido y pierde su turno.`,
+          'spell'
+        );
+        latestMonsters = latestMonsters.map((m) =>
+          m.id === currentMonster.id
+            ? { ...m, stunnedTurns: Math.max(0, (m.stunnedTurns || 1) - 1), asleep: false }
+            : m
+        );
+        setActiveQuest((prev) => ({ ...prev, monsters: latestMonsters }));
+        setTimeout(processNextMonster, 250);
+        return;
+      }
+
+      // Boss spell, once per quest: Morcar's bolt at the weakest hero in sight
+      if (
+        currentMonster.isBoss &&
+        !currentMonster.bossSpellUsed &&
+        currentMonster.mindPoints >= 3
+      ) {
+        const heroesNow = heroesRef.current.filter((h) => !h.isDead && h.bodyPoints > 0);
+        const inSight = heroesNow.filter((h) => hasLineOfSight(currentMonster, h, activeQuest, 8));
+        const adjacentNow = heroesNow.some(
+          (h) => Math.abs(h.x - currentMonster.x) <= 1 && Math.abs(h.y - currentMonster.y) <= 1
+        );
+        if (inSight.length > 0 && !adjacentNow) {
+          const victim = [...inSight].sort((a, b) => a.bodyPoints - b.bodyPoints)[0];
+          latestMonsters = latestMonsters.map((m) =>
+            m.id === currentMonster.id ? { ...m, bossSpellUsed: true } : m
+          );
+          setActiveQuest((prev) => ({ ...prev, monsters: latestMonsters }));
+          setActiveActorOverride({ x: currentMonster.x, y: currentMonster.y });
+          const atkRoll = rollCombatDice(3);
+          const defRoll = rollCombatDice(effectiveDefendDice(victim));
+          const dmg = Math.max(0, atkRoll.skulls - defRoll.whiteShields);
+          addLog(`⚡ ¡${currentMonster.name} lanza un rayo de Morcar contra ${victim.name}!`, 'danger');
+          pendingMorcarCallbackRef.current = () => setTimeout(processNextMonster, 300);
+          setCombatState({
+            attackerName: `${currentMonster.name} (rayo de Morcar)`,
+            attackerType: 'monster',
+            attackerAttackDice: 3,
+            defenderName: victim.name,
+            defenderType: 'hero',
+            defenderDefendDice: effectiveDefendDice(victim),
+            defenderBodyPoints: victim.bodyPoints,
+            attackerRoll: atkRoll,
+            defenderRoll: defRoll,
+            damageDealt: dmg,
+            resolved: false,
+            targetId: victim.id,
+            isBoss: true,
+          });
+          return;
+        }
+      }
+
       const freshLivingHeroes = heroesRef.current.filter((h) => !h.isDead && h.bodyPoints > 0);
       if (freshLivingHeroes.length === 0) {
         isMorcarProcessing.current = false;
@@ -1342,7 +1758,31 @@ export default function App() {
       }
 
       // Compute movement path with latest monster positions!
-      const movePath = getMonsterMovePath(currentMonster, activeQuest, freshLivingHeroes, latestMonsters);
+      let movePath = getMonsterMovePath(currentMonster, activeQuest, freshLivingHeroes, latestMonsters);
+
+      // Malicia de Morcar: a monster in a room with companions and no hero
+      // inside holds at the threshold one round instead of filing out alone.
+      const monsterRoom = activeQuest.rooms.find(
+        (r) =>
+          currentMonster.x >= r.x && currentMonster.x < r.x + r.w &&
+          currentMonster.y >= r.y && currentMonster.y < r.y + r.h
+      );
+      if (monsterRoom && !currentMonster.heldOnce && movePath.length > 2) {
+        const companions = latestMonsters.filter(
+          (m) => !m.isDead && m.id !== currentMonster.id && m.roomId === monsterRoom.id
+        ).length;
+        const heroInside = freshLivingHeroes.some(
+          (h) => h.x >= monsterRoom.x && h.x < monsterRoom.x + monsterRoom.w && h.y >= monsterRoom.y && h.y < monsterRoom.y + monsterRoom.h
+        );
+        if (companions >= 2 && !heroInside) {
+          latestMonsters = latestMonsters.map((m) =>
+            m.id === currentMonster.id ? { ...m, heldOnce: true } : m
+          );
+          setActiveQuest((prev) => ({ ...prev, monsters: latestMonsters }));
+          addLog(`👹 ${currentMonster.name} aguarda junto a la puerta con los suyos, en vez de salir solo.`, 'danger');
+          movePath = movePath.slice(0, 1);
+        }
+      }
 
       // Focus camera on monster before it moves
       setActiveActorOverride({ x: currentMonster.x, y: currentMonster.y });
@@ -1395,10 +1835,46 @@ export default function App() {
         return canCrossBoundary(monster.x, monster.y, hero.x, hero.y, activeQuest.rooms, activeQuest.doors);
       });
 
+      // Sir Ragnar is a valid (and tempting) target once freed
+      const rNow = activeQuest.rescueTarget;
+      const ragnarReachable =
+        rNow && rNow.freed && !rNow.isDead && !rNow.escaped &&
+        Math.abs(rNow.x - monster.x) <= 1 && Math.abs(rNow.y - monster.y) <= 1 &&
+        canCrossBoundary(monster.x, monster.y, rNow.x, rNow.y, activeQuest.rooms, activeQuest.doors);
+
+      if (reachableHeroes.length === 0 && ragnarReachable && rNow) {
+        const atkRoll = rollCombatDice(monster.attackDice + (monster.attackBonus || 0));
+        const defRoll = rollCombatDice(rNow.defendDice);
+        const dmg = Math.max(0, atkRoll.skulls - defRoll.whiteShields);
+        const newHp = Math.max(0, rNow.bodyPoints - dmg);
+        addLog(
+          newHp <= 0
+            ? `💀 ¡${monster.name} mata a Sir Ragnar! La misión ha fracasado.`
+            : `⚔️ ${monster.name} hiere a Sir Ragnar (${dmg} daño, le quedan ${newHp} PV).`,
+          'danger'
+        );
+        setActiveQuest((prev) => ({
+          ...prev,
+          rescueTarget: prev.rescueTarget
+            ? { ...prev.rescueTarget, bodyPoints: newHp, isDead: newHp <= 0 }
+            : prev.rescueTarget,
+        }));
+        if (newHp <= 0) {
+          isMorcarProcessing.current = false;
+          setActiveActorOverride(null);
+          setOutcomeState({ isOpen: true, isVictory: false });
+          return;
+        }
+        setTimeout(processNextMonster, 300);
+        return;
+      }
+
       if (reachableHeroes.length > 0) {
-        const targetHero = reachableHeroes[0];
-        const atkRoll = rollCombatDice(monster.attackDice);
-        const defRoll = rollCombatDice(targetHero.defendDice);
+        const targetHero = [...reachableHeroes].sort(
+          (a, b) => a.bodyPoints - b.bodyPoints || effectiveDefendDice(a) - effectiveDefendDice(b)
+        )[0];
+        const atkRoll = rollCombatDice(monster.attackDice + (monster.attackBonus || 0));
+        const defRoll = rollCombatDice(effectiveDefendDice(targetHero));
         const hits = atkRoll.skulls;
         const blocks = defRoll.whiteShields;
         const dmg = Math.max(0, hits - blocks);
@@ -1413,10 +1889,10 @@ export default function App() {
         setCombatState({
           attackerName: monster.name,
           attackerType: 'monster',
-          attackerAttackDice: monster.attackDice,
+          attackerAttackDice: monster.attackDice + (monster.attackBonus || 0),
           defenderName: targetHero.name,
           defenderType: 'hero',
-          defenderDefendDice: targetHero.defendDice,
+          defenderDefendDice: effectiveDefendDice(targetHero),
           defenderBodyPoints: targetHero.bodyPoints,
           attackerRoll: atkRoll,
           defenderRoll: defRoll,
@@ -1466,7 +1942,7 @@ export default function App() {
 
   // Automated Smart AI Hero behavior with full resource management
   useEffect(() => {
-    if (gamePhase !== 'dungeon' || isMorcarTurn || !activeHero.isAI || activeHero.isDead || combatState) {
+    if (gamePhase !== 'dungeon' || isMorcarTurn || !activeHero.isAI || activeHero.isDead || combatState || isAnimatingMove || outcomeState.isOpen) {
       return;
     }
 
@@ -1491,82 +1967,73 @@ export default function App() {
         }
       }
 
-      // 0b. Smart Auto-Purchase Skills if affordable!
-      const affordableSkill = activeHero.skills.find(
-        (s) =>
-          !s.unlocked &&
-          activeHero.skillPoints >= s.costSkillPoints &&
-          activeHero.gold >= s.costGold &&
-          (!s.reqSkillId || activeHero.skills.some((req) => req.id === s.reqSkillId && req.unlocked))
-      );
-
-      if (affordableSkill) {
-        audio.playFanfare();
-        const updatedSkills = activeHero.skills.map((s) => (s.id === affordableSkill.id ? { ...s, unlocked: true } : s));
-        const bonusAtk = affordableSkill.passiveBonus?.attackDice || 0;
-        const bonusDef = affordableSkill.passiveBonus?.defendDice || 0;
-        const bonusHp = affordableSkill.passiveBonus?.maxBodyPoints || 0;
-
-        const updatedHero: Hero = {
-          ...activeHero,
-          gold: activeHero.gold - affordableSkill.costGold,
-          skillPoints: activeHero.skillPoints - affordableSkill.costSkillPoints,
-          skills: updatedSkills,
-          attackDice: activeHero.attackDice + bonusAtk,
-          defendDice: activeHero.defendDice + bonusDef,
-          maxBodyPoints: activeHero.maxBodyPoints + bonusHp,
-          bodyPoints: activeHero.bodyPoints + bonusHp,
-        };
-        setHeroes((prev) => prev.map((h) => (h.id === updatedHero.id ? updatedHero : h)));
-        addLog(
-          `✨ ¡${activeHero.name} (IA) invierte sus recursos y desbloquea la habilidad: ${affordableSkill.name}!`,
-          'spell'
-        );
-        return;
-      }
-
-      // Auto-buy Healing Potion if gold >= 100 and inventory has room
-      if (activeHero.gold >= 120 && activeHero.inventory.length < 5) {
-        const potionCount = activeHero.inventory.filter((i) => i.type === 'potion').length;
-        if (potionCount < 2) {
-          audio.playLoot();
-          const newPotion = {
-            id: `potion_ai_${Date.now()}`,
-            name: 'Poción de Curación',
-            type: 'potion' as const,
-            description: 'Restaura hasta 4 Puntos de Cuerpo perdidos.',
-            cost: 80,
-            usableBy: ['barbarian', 'dwarf', 'elf', 'wizard'] as HeroClass[],
-            icon: '🧪',
-            consumable: true,
-            effect: 'heal_4' as const,
-          };
-          const updatedHero: Hero = {
-            ...activeHero,
-            gold: activeHero.gold - 80,
-            inventory: [...activeHero.inventory, newPotion],
-          };
-          setHeroes((prev) => prev.map((h) => (h.id === updatedHero.id ? updatedHero : h)));
-          addLog(`🛍️ ¡${activeHero.name} (IA) compra una Poción de Curación en la Armería (80🪙)!`, 'loot');
-          return;
-        }
-      }
-
       // 1. Roll movement dice first if not rolled yet
       if (!hasRolledMovement) {
         handleRollMovement();
         return;
       }
 
-      // 2. Check if can cast heal spell on self or injured ally
-      if (canCastSpell) {
+      // 2. Heal only when it is worth it (3+ PV missing or critical)
+      if (canCastSpell && !hasActed) {
         const healSpell = activeHero.spells.find((s) => !s.isUsed && s.effectType === 'heal');
         if (healSpell) {
-          const injuredAlly = heroes.find((h) => !h.isDead && h.bodyPoints < h.maxBodyPoints);
+          const injuredAlly = heroes
+            .filter((h) => !h.isDead && h.maxBodyPoints - h.bodyPoints >= 3)
+            .sort((a, b) => a.bodyPoints - b.bodyPoints)[0];
           if (injuredAlly) {
             handleCastSpell(healSpell, injuredAlly.id, 'hero');
             return;
           }
+        }
+        // Offensive magic at the most dangerous visible monster
+        const dmgSpell =
+          activeHero.spells.find((s) => !s.isUsed && s.effectType === 'genie') ||
+          activeHero.spells.find((s) => !s.isUsed && s.effectType === 'damage');
+        if (dmgSpell) {
+          const targets = activeQuest.monsters
+            .filter((m) => !m.isDead && m.revealed && hasLineOfSight(activeHero, m, activeQuest, 10))
+            .sort((a, b) => Number(b.isBoss) - Number(a.isBoss) || b.bodyPoints - a.bodyPoints);
+          if (targets.length > 0 && (targets[0].isBoss || targets[0].bodyPoints >= 2)) {
+            handleCastSpell(dmgSpell, targets[0].id, 'monster');
+            return;
+          }
+        }
+      }
+
+      // 2b. Objectives complete: head for the stairs and escape
+      if (areAllObjectivesComplete) {
+        if (activeHeroOnExit) {
+          handleEscape();
+          return;
+        }
+        if (movementRemaining > 0) {
+          const exitDest = validHeroMoveDestinations
+            .slice()
+            .sort(
+              (a, b) =>
+                Math.abs(a.x - activeQuest.exitPosition.x) + Math.abs(a.y - activeQuest.exitPosition.y) -
+                (Math.abs(b.x - activeQuest.exitPosition.x) + Math.abs(b.y - activeQuest.exitPosition.y))
+            )[0];
+          if (exitDest) {
+            handleTileClick(exitDest.x, exitDest.y);
+            return;
+          }
+        }
+      }
+
+      // 2c. Active skill when it clearly pays off
+      if (
+        !hasActed &&
+        unlockedActiveSkill &&
+        !unlockedActiveSkill.usedThisQuest &&
+        (unlockedActiveSkill.effect === 'whirlwind_attack' || unlockedActiveSkill.effect === 'shatter_blow')
+      ) {
+        const adjacentCount = activeQuest.monsters.filter(
+          (m) => !m.isDead && m.revealed && Math.max(Math.abs(m.x - activeHero.x), Math.abs(m.y - activeHero.y)) === 1
+        ).length;
+        if (adjacentCount >= 2 || (unlockedActiveSkill.effect === 'shatter_blow' && adjacentCount >= 1)) {
+          handleUseActiveSkill();
+          return;
         }
       }
 
@@ -1646,24 +2113,53 @@ export default function App() {
     heroes,
     handleEndTurn,
     handleTileClick,
+    isAnimatingMove,
+    outcomeState.isOpen,
+    areAllObjectivesComplete,
+    activeHeroOnExit,
+    validHeroMoveDestinations,
+    unlockedActiveSkill,
   ]);
 
-  // Restart quest on victory/defeat
+  // After the outcome: classic campaign advances quest 1 -> 2 -> procedural;
+  // defeat/escape retries the same board; procedural victory can descend.
+  const nextClassicQuest =
+    activeQuest.id === 'quest_1' ? QUESTS.find((q) => q.id === 'quest_2') : undefined;
+
   const handleNextOrRetry = () => {
-    if (selectedQuest.id.startsWith('procedural')) {
+    if (outcomeState.isVictory && nextClassicQuest) {
+      setSelectedQuest(nextClassicQuest);
+      startQuest(nextClassicQuest);
+      return;
+    }
+    if (outcomeState.isVictory && activeQuest.mode === 'classic') {
+      // Campaign finished: continue into the endless procedural mode
+      startRandomQuest();
+      return;
+    }
+    if (activeQuest.mode === 'procedural') {
       startRandomQuest();
     } else {
-      startQuest(selectedQuest);
+      const fresh = QUESTS.find((q) => q.id === activeQuest.id) || selectedQuest;
+      setSelectedQuest(fresh);
+      startQuest(fresh);
     }
   };
 
   const handleDescendNextFloor = () => {
-    const nextFloor = currentFloor + 1;
+    const nextFloor = (activeQuest.floor || currentFloor) + 1;
     setCurrentFloor(nextFloor);
     const newFloorQuest = generateProceduralQuest({ floorLevel: nextFloor, dungeonSize: 'epic' });
     setSelectedQuest(newFloorQuest);
-    startQuest(newFloorQuest);
-    addLog(`🏰 ¡La escuadra desciende al Piso ${nextFloor} de las catacumbas! Nuevos peligros y riquezas os aguardan.`, 'loot');
+    // Descending is not a full rest: heroes recover half their body points
+    startQuest(newFloorQuest, { heal: 'partial' });
+    addLog(`🏰 ¡La escuadra desciende al Piso ${nextFloor}! Recuperáis la mitad de los Puntos de Cuerpo.`, 'loot');
+  };
+
+  const handleContinueSaved = () => {
+    setOutcomeState({ isOpen: false, isVictory: false });
+    setGamePhase('dungeon');
+    addLog(`📜 Partida recuperada: ${activeQuest.title}.`, 'info');
   };
 
   return (
@@ -1684,10 +2180,16 @@ export default function App() {
             setShowLore(true);
           }}
           onOpenSkills={() => setShowSkills(true)}
+          completedQuests={completedQuests}
+          currentFloor={currentFloor}
+          hasSavedGame={hasSavedGame && savedInDungeon}
+          savedQuestTitle={activeQuest.title}
+          onContinueSaved={handleContinueSaved}
+          onDeleteSave={handleDeleteSave}
         />
       ) : (
         /* Dungeon Exploration & Board View: VIEWPORT-LOCKED WITH PINNED COMMAND DOCK */
-        <div className="h-screen w-screen overflow-hidden flex flex-col md:flex-row bg-[#080706]">
+        <div className="h-screen w-screen overflow-hidden flex flex-col md:flex-row hq-stonewall">
           {/* Main Dungeon Arena: Scrollable board arena with auto-focus centering */}
           <main className="flex-1 h-full overflow-auto flex flex-col items-center justify-start p-4 sm:p-8 relative select-none min-h-0">
             <DungeonBoard
@@ -1705,6 +2207,7 @@ export default function App() {
               onFurnitureClick={handleFurnitureClick}
               isMoving={movementRemaining > 0}
               allObjectivesComplete={areAllObjectivesComplete}
+              objectiveLabel={objectiveLabel}
               activeActorTile={activeActorTile}
             />
           </main>
@@ -1734,6 +2237,9 @@ export default function App() {
             areAllObjectivesComplete={areAllObjectivesComplete}
             unlockedActiveSkill={unlockedActiveSkill}
             onUseActiveSkill={handleUseActiveSkill}
+            objectiveLabel={objectiveLabel}
+            canEscape={activeHeroOnExit && !isMorcarTurn && !activeHero.isDead}
+            onEscape={handleEscape}
             onRollMovement={handleRollMovement}
             onInitiateAttack={handleInitiateAttack}
             onToggleHeroAI={handleToggleHeroAI}
@@ -1784,7 +2290,7 @@ export default function App() {
         isOpen={showSpellDialog}
         caster={activeHero}
         spells={activeHero.spells}
-        visibleMonsters={activeQuest.monsters.filter((m) => !m.isDead && m.revealed)}
+        visibleMonsters={activeQuest.monsters.filter((m) => !m.isDead && m.revealed && hasLineOfSight(activeHero, m, activeQuest, 10))}
         allies={heroes.filter((h) => !h.isDead)}
         onCastSpell={handleCastSpell}
         onClose={() => setShowSpellDialog(false)}
@@ -1819,10 +2325,19 @@ export default function App() {
       <QuestOutcomeModal
         isOpen={outcomeState.isOpen}
         isVictory={outcomeState.isVictory}
+        isEscape={Boolean(outcomeState.isEscape)}
         quest={activeQuest}
+        isDungeonCleared={isDungeonCleared}
+        nextQuestTitle={outcomeState.isVictory ? nextClassicQuest?.title : undefined}
         onNextOrRetry={handleNextOrRetry}
         onOpenSkills={() => setShowSkills(true)}
-        onDescendNextFloor={handleDescendNextFloor}
+        onDescendNextFloor={
+          activeQuest.mode === 'procedural' && outcomeState.isVictory ? handleDescendNextFloor : undefined
+        }
+        onReturnToTitle={() => {
+          setOutcomeState({ isOpen: false, isVictory: false });
+          setGamePhase('title');
+        }}
       />
 
       {/* Floating Party Overview Modal */}

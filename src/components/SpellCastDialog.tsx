@@ -43,7 +43,7 @@ export const SpellCastDialog: React.FC<SpellCastDialogProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
-      <div className="relative w-full max-w-2xl bg-stone-900 border-4 border-blue-700 rounded-lg shadow-2xl overflow-hidden text-stone-200">
+      <div className="relative w-full max-w-2xl hq-panel hq-modal-frame rounded-lg overflow-hidden text-stone-200">
         {/* Header */}
         <div className="bg-gradient-to-r from-blue-950 via-stone-900 to-indigo-950 p-4 border-b-2 border-blue-600 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -120,7 +120,7 @@ export const SpellCastDialog: React.FC<SpellCastDialogProps> = ({
               </span>
 
               {/* Targets depending on spell type */}
-              {selectedSpell.effectType === 'heal' || selectedSpell.effectType === 'buff_defense' ? (
+              {['heal', 'buff_defense', 'buff_attack', 'buff_move', 'veil', 'pass_rock'].includes(selectedSpell.effectType) ? (
                 <div className="space-y-2">
                   <span className="text-xs text-stone-400 font-medieval italic">
                     Objetivos aliados (Héroes a la vista):

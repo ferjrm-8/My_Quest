@@ -4,6 +4,7 @@ import { Equipment, Hero, SkillNode } from '../types/heroquest';
 import { SHOP_ITEMS } from '../data/skillsData';
 import { HeroPortrait } from './PixelIcons';
 import { audio } from '../utils/audio';
+import { recomputeHeroStats, slotOf, baseItemId } from '../utils/heroStats';
 
 interface SkillsUpgradeModalProps {
   isOpen: boolean;
@@ -56,65 +57,87 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
       activePerks: [...currentHero.activePerks, skill.id],
     };
 
-    // Apply passive bonuses
-    if (skill.passiveBonus) {
-      if (skill.passiveBonus.attackDice) {
-        updatedHero.attackDice += skill.passiveBonus.attackDice;
-      }
-      if (skill.passiveBonus.defendDice) {
-        updatedHero.defendDice += skill.passiveBonus.defendDice;
-      }
-      if (skill.passiveBonus.maxBodyPoints) {
-        updatedHero.maxBodyPoints += skill.passiveBonus.maxBodyPoints;
-        updatedHero.bodyPoints = Math.min(updatedHero.maxBodyPoints, updatedHero.bodyPoints + skill.passiveBonus.maxBodyPoints);
-      }
-      if (skill.passiveBonus.maxMindPoints) {
-        updatedHero.maxMindPoints += skill.passiveBonus.maxMindPoints;
-        updatedHero.mindPoints = Math.min(updatedHero.maxMindPoints, updatedHero.mindPoints + skill.passiveBonus.maxMindPoints);
-      }
+    // Maxima bonuses apply once; dice are derived from equipment + skills
+    if (skill.passiveBonus?.maxBodyPoints) {
+      updatedHero.maxBodyPoints += skill.passiveBonus.maxBodyPoints;
+      updatedHero.bodyPoints = Math.min(
+        updatedHero.maxBodyPoints,
+        updatedHero.bodyPoints + skill.passiveBonus.maxBodyPoints
+      );
+    }
+    if (skill.passiveBonus?.maxMindPoints) {
+      updatedHero.maxMindPoints += skill.passiveBonus.maxMindPoints;
+      updatedHero.mindPoints = Math.min(
+        updatedHero.maxMindPoints,
+        updatedHero.mindPoints + skill.passiveBonus.maxMindPoints
+      );
     }
 
-    onUpdateHero(updatedHero);
+    onUpdateHero(recomputeHeroStats(updatedHero));
     if (onAddLog) {
       onAddLog(`¡${currentHero.name} ha aprendido la habilidad: ${skill.name}!`, 'spell');
     }
   };
 
   const handleBuyItem = (item: Equipment) => {
-    if (currentHero.gold < item.cost) {
+    if (currentHero.gold < item.cost || !item.usableBy.includes(currentHero.heroClass)) {
       audio.playBlock();
       return;
     }
-    if (!item.usableBy.includes(currentHero.heroClass)) {
+    const slot = slotOf(item);
+    // One item per slot: no stacking shields, helmets or armour
+    if (slot !== 'potion' && currentHero.inventory.some((i) => baseItemId(i) === item.id)) {
       audio.playBlock();
+      if (onAddLog) onAddLog(`${currentHero.name} ya lleva ${item.name}.`, 'info');
+      return;
+    }
+    if (slot === 'shield' && currentHero.inventory.some((i) => i.twoHanded)) {
+      audio.playBlock();
+      if (onAddLog)
+        onAddLog(`Un arma a dos manos no permite escudo.`, 'info');
       return;
     }
 
     audio.playLoot();
+    let inventory = [...currentHero.inventory];
+    let note = '';
+    if (slot !== 'potion') {
+      const replaced = inventory.find((i) => slotOf(i) === slot);
+      if (replaced) note = ` (sustituye a ${replaced.name})`;
+      inventory = inventory.filter((i) => slotOf(i) !== slot);
+    }
+    if (item.twoHanded) {
+      const shield = inventory.find((i) => slotOf(i) === 'shield');
+      if (shield) note += ` (deja el ${shield.name}: dos manos)`;
+      inventory = inventory.filter((i) => slotOf(i) !== 'shield');
+    }
+    inventory.push({ ...item, id: `${item.id}_${Date.now()}` });
 
-    const updatedHero: Hero = {
+    const updatedHero = recomputeHeroStats({
       ...currentHero,
       gold: currentHero.gold - item.cost,
-      inventory: [...currentHero.inventory, { ...item, id: `${item.id}_${Date.now()}` }],
-    };
-
-    // If weapon has higher attack dice, update attackDice
-    if (item.type === 'weapon' && item.attackDice && item.attackDice > updatedHero.attackDice) {
-      updatedHero.attackDice = item.attackDice;
-    }
-
-    // If shield/armor gives defend dice bonus
-    if (item.defendDiceBonus) {
-      updatedHero.defendDice += item.defendDiceBonus;
-    }
-
+      inventory,
+    });
     onUpdateHero(updatedHero);
     if (onAddLog) {
-      onAddLog(`¡${currentHero.name} ha comprado ${item.name} por ${item.cost} de oro!`, 'loot');
+      onAddLog(`¡${currentHero.name} ha comprado ${item.name} por ${item.cost} de oro!${note}`, 'loot');
     }
   };
 
   const handleUsePotion = (item: Equipment, index: number) => {
+    if (item.effect === 'strength_buff') {
+      audio.playSpell();
+      const newInventory = [...currentHero.inventory];
+      newInventory.splice(index, 1);
+      onUpdateHero({
+        ...currentHero,
+        inventory: newInventory,
+        attackBonusNextAttack: (currentHero.attackBonusNextAttack || 0) + 2,
+      });
+      if (onAddLog)
+        onAddLog(`🍷 ¡${currentHero.name} bebe la Poción de Fuerza: +2 dados en su próximo golpe!`, 'loot');
+      return;
+    }
     if (item.effect === 'heal_4') {
       audio.playSpell();
       const newInventory = [...currentHero.inventory];
@@ -136,7 +159,7 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
-      <div className="relative w-full max-w-5xl max-h-[90vh] bg-stone-900 border-4 border-amber-600 rounded-lg shadow-2xl flex flex-col overflow-hidden text-stone-200">
+      <div className="relative w-full max-w-5xl max-h-[90vh] hq-panel hq-modal-frame rounded-lg flex flex-col overflow-hidden text-stone-200">
         {/* Header */}
         <div className="bg-gradient-to-r from-red-950 via-stone-900 to-amber-950 p-4 border-b-2 border-amber-600 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -384,6 +407,9 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
                 {SHOP_ITEMS.map((item) => {
                   const usable = item.usableBy.includes(currentHero.heroClass);
                   const canAfford = currentHero.gold >= item.cost;
+                  const alreadyOwned =
+                    slotOf(item) !== 'potion' &&
+                    currentHero.inventory.some((i) => baseItemId(i) === item.id);
 
                   return (
                     <div
@@ -412,14 +438,14 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
                         ) : (
                           <button
                             onClick={() => handleBuyItem(item)}
-                            disabled={!canAfford}
+                            disabled={!canAfford || alreadyOwned}
                             className={`w-full py-2 rounded font-pixel text-xs transition border ${
-                              canAfford
+                              canAfford && !alreadyOwned
                                 ? 'bg-amber-600 hover:bg-amber-500 text-stone-950 border-amber-400 cursor-pointer font-bold'
                                 : 'bg-stone-800 text-stone-500 border-stone-700 cursor-not-allowed'
                             }`}
                           >
-                            {canAfford ? 'COMPRAR' : 'ORO INSUFICIENTE'}
+                            {alreadyOwned ? 'YA EQUIPADO' : canAfford ? 'COMPRAR' : 'ORO INSUFICIENTE'}
                           </button>
                         )}
                       </div>
@@ -458,12 +484,12 @@ export const SkillsUpgradeModal: React.FC<SkillsUpgradeModalProps> = ({
                         <p className="text-xs text-stone-300">{item.description}</p>
                       </div>
 
-                      {item.consumable && item.effect === 'heal_4' && (
+                      {item.consumable && (item.effect === 'heal_4' || item.effect === 'strength_buff') && (
                         <button
                           onClick={() => handleUsePotion(item, index)}
                           className="mt-3 py-1.5 px-3 bg-emerald-700 hover:bg-emerald-600 text-white font-pixel text-xs rounded border border-emerald-400 transition"
                         >
-                          BEBER POCIÓN (+4 PV)
+                          {item.effect === 'heal_4' ? 'BEBER POCIÓN (+4 PV)' : 'BEBER POCIÓN (+2 ATQ)'}
                         </button>
                       )}
                     </div>
