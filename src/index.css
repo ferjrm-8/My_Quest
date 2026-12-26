@@ -250,6 +250,18 @@ div[class~="fixed"][class~="inset-0"] > div {
   overflow-y: auto;
   margin: auto;
 }
+/* Modal chrome (header, hero/tab bars, footer) must never shrink below its
+   content: when the modal hits max-height, flex would compress those bars
+   and the scrolling item area painted after them covered the tab buttons,
+   leaving only a stylus-tip strip tappable (Mejoras > Armería/Mochila).
+   Only the flex-1 scroll area gives up height. */
+div[class~="fixed"][class~="inset-0"] > div > * {
+  flex-shrink: 0;
+}
+div[class~="fixed"][class~="inset-0"] > div > [class~="flex-1"] {
+  flex-shrink: 1;
+  min-height: 0;
+}
 @media (min-width: 640px) {
   div[class~="fixed"][class~="inset-0"] { padding: 1rem; }
   div[class~="fixed"][class~="inset-0"] > div { max-height: calc(100dvh - 2rem); }
